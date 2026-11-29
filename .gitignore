@@ -5,6 +5,7 @@
 # Uploaded PDFs & Local Storage
 uploads/
 backend/uploads/
+backend/storage/
 
 # Python
 __pycache__/
