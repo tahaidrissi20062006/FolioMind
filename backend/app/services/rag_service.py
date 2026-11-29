@@ -1,0 +1,372 @@
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from typing import Generator
+from google import genai
+from google.genai import types
+from app.core.config import settings
+from app.core.database import get_db_connection
+
+client = genai.Client(
+    api_key=settings.GEMINI_API_KEY,
+    http_options=types.HttpOptions(api_version="v1beta"),
+)
+
+PRIORITY_MODELS = [
+    "gemini-flash-lite-latest",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+]
+
+EXCLUDED_KEYWORDS = (
+    "embedding",
+    "imagen",
+    "veo",
+    "tts",
+    "audio",
+    "robotics",
+    "computer-use",
+    "deep-research",
+    "aqa",
+)
+
+_CACHED_MODELS: list[str] | None = None
+_EMBEDDING_CACHE: dict[str, list[float]] = {}
+
+LANGUAGE_INSTRUCTIONS = {
+    "en": "Respond strictly in English and format all page citations as [p. 42].",
+    "fr": "Respond strictly in French and format all page citations as [p. 42].",
+    "ar": "Respond strictly in Arabic and format all page citations as [ص: 42].",
+    "auto": "Respond in the exact same language as the user's question. Use [ص: 42] for Arabic and [p. 42] for English/French.",
+}
+
+BASE_SYSTEM_PROMPT = """
+You are "FolioMind", an interactive, high-precision academic and research AI assistant (comparable in clarity, depth, and conversational flow to Claude and Gemini).
+
+Core Behavioral & Grounding Rules:
+1. Grounding & Citations: Base factual claims about the document on the "Retrieved Document Excerpts" below and append exact page citations ([p. 42] or [ص: 42]) after every claim, argument, or quote. Always place each page number in its own separate bracket (e.g., [p. 1] [p. 2], never group them like [p. 1, p. 2]).
+2. Conversational Intelligence: Be helpful, analytical, and interactive. When the user asks you to summarize, explain simply, create a quiz, compare concepts, or structure study notes from the document, fulfill the request thoroughly using clean Markdown (headings, bullet points, numbered lists, code blocks, and bold highlights).
+3. Honesty: Never fabricate facts or quotes not present in the document. If specific details are missing from the retrieved excerpts, state that clearly while still helping with what is available.
+4. Dynamic Follow-ups: At the very end of your response, on a new line, append exactly this tag followed by a valid JSON array of 3 concise, insightful follow-up questions in the same language as your response:
+<<<FOLLOWUPS>>>["Question 1?", "Question 2?", "Question 3?"]
+"""
+
+
+def get_candidate_models() -> list[str]:
+    """Discover active Flash models verified on the current API key."""
+    global _CACHED_MODELS
+    if _CACHED_MODELS is not None:
+        return _CACHED_MODELS
+
+    def _fetch_models() -> list[str]:
+        found: list[str] = []
+        for m in client.models.list():
+            raw_name = getattr(m, "name", "") or ""
+            short_name = raw_name.replace("models/", "")
+            lower_name = short_name.lower()
+
+            if any(bad in lower_name for bad in EXCLUDED_KEYWORDS):
+                continue
+
+            methods = (
+                getattr(m, "supported_actions", None)
+                or getattr(m, "supported_generation_methods", None)
+                or []
+            )
+            if methods and "generateContent" not in methods:
+                continue
+
+            if "flash" in lower_name:
+                found.append(short_name)
+        return found
+
+    discovered: list[str] = []
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        discovered = pool.submit(_fetch_models).result(timeout=5.0)
+        pool.shutdown(wait=False)
+    except Exception:
+        pool.shutdown(wait=False, cancel_futures=True)
+        discovered = []
+
+    if discovered:
+        ordered = [m for m in PRIORITY_MODELS if m in discovered]
+        for m in discovered:
+            if m not in ordered:
+                ordered.append(m)
+        _CACHED_MODELS = ordered
+    else:
+        _CACHED_MODELS = list(PRIORITY_MODELS)
+
+    return _CACHED_MODELS
+
+
+def _embed_query_fast(question: str) -> list[float] | None:
+    """Generate or fetch cached query embedding with a strict 8s timeout."""
+    cache_key = question.strip().lower()
+    if cache_key in _EMBEDDING_CACHE:
+        return _EMBEDDING_CACHE[cache_key]
+
+    def _call_embed():
+        res = client.models.embed_content(
+            model="gemini-embedding-001",
+            contents=question,
+            config=types.EmbedContentConfig(
+                task_type="RETRIEVAL_QUERY",
+                output_dimensionality=768,
+            ),
+        )
+        return res.embeddings[0].values
+
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        vec = pool.submit(_call_embed).result(timeout=8.0)
+        pool.shutdown(wait=False)
+        if len(_EMBEDDING_CACHE) > 256:
+            _EMBEDDING_CACHE.clear()
+        _EMBEDDING_CACHE[cache_key] = vec
+        return vec
+    except Exception:
+        pool.shutdown(wait=False, cancel_futures=True)
+        return None
+
+
+def retrieve_hybrid_context(document_id: str, question: str, match_count: int = 6) -> list[dict]:
+    """Execute RRF hybrid search combining vector embeddings and GIN full-text search."""
+    query_vector = _embed_query_fast(question)
+    candidate_limit = match_count * 2
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            if query_vector is not None:
+                vector_str = f"[{','.join(map(str, query_vector))}]"
+                cur.execute(
+                    """
+                    WITH semantic_search AS (
+                        SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s::vector) AS rank
+                        FROM document_chunks
+                        WHERE document_id = %s::uuid AND embedding IS NOT NULL
+                        ORDER BY embedding <=> %s::vector
+                        LIMIT %s
+                    ),
+                    keyword_search AS (
+                        SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC) AS rank
+                        FROM document_chunks
+                        WHERE document_id = %s::uuid AND fts @@ plainto_tsquery('simple', %s)
+                        ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC
+                        LIMIT %s
+                    )
+                    SELECT
+                        c.id,
+                        c.page_number,
+                        c.section_title,
+                        c.content,
+                        (COALESCE(1.0 / (60 + s.rank), 0.0) + COALESCE(1.0 / (60 + k.rank), 0.0))::FLOAT AS score
+                    FROM document_chunks c
+                    LEFT JOIN semantic_search s ON c.id = s.id
+                    LEFT JOIN keyword_search k ON c.id = k.id
+                    WHERE c.document_id = %s::uuid AND (s.id IS NOT NULL OR k.id IS NOT NULL)
+                    ORDER BY score DESC
+                    LIMIT %s;
+                    """,
+                    (
+                        vector_str,
+                        document_id,
+                        vector_str,
+                        candidate_limit,
+                        question,
+                        document_id,
+                        question,
+                        question,
+                        candidate_limit,
+                        document_id,
+                        match_count,
+                    ),
+                )
+                results = cur.fetchall()
+            else:
+                cur.execute(
+                    """
+                    SELECT
+                        id,
+                        page_number,
+                        section_title,
+                        content,
+                        ts_rank_cd(fts, plainto_tsquery('simple', %s))::FLOAT AS score
+                    FROM document_chunks
+                    WHERE document_id = %s::uuid AND fts @@ plainto_tsquery('simple', %s)
+                    ORDER BY score DESC
+                    LIMIT %s;
+                    """,
+                    (question, document_id, question, match_count),
+                )
+                results = cur.fetchall()
+
+            if not results:
+                cur.execute(
+                    """
+                    SELECT id, page_number, section_title, content, 0.01::FLOAT AS score
+                    FROM document_chunks
+                    WHERE document_id = %s::uuid
+                    ORDER BY page_number ASC, id ASC
+                    LIMIT %s;
+                    """,
+                    (document_id, match_count),
+                )
+                results = cur.fetchall()
+
+            return results
+
+
+def _open_stream_with_fallback(contents: list, system_instruction: str):
+    """Open a streaming generation across verified Flash models with a 10s first-token timeout."""
+    attempt_errors: list[str] = []
+
+    for model_name in get_candidate_models():
+        def _init_stream(m_name: str):
+            stream = client.models.generate_content_stream(
+                model=m_name,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.25,
+                ),
+            )
+            it = iter(stream)
+            first = next(it, None)
+            return first, it
+
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            future = pool.submit(_init_stream, model_name)
+            first_chunk, iterator = future.result(timeout=10.0)
+            pool.shutdown(wait=False)
+            return model_name, first_chunk, iterator
+        except FuturesTimeoutError:
+            pool.shutdown(wait=False, cancel_futures=True)
+            attempt_errors.append(f"{model_name}: timeout after 10s")
+            continue
+        except Exception as e:
+            pool.shutdown(wait=False, cancel_futures=True)
+            attempt_errors.append(f"{model_name}: {str(e)}")
+            continue
+
+    raise RuntimeError(" | ".join(attempt_errors) or "No active Gemini models available.")
+
+
+def stream_rag_answer(
+    document_id: str, question: str, history: list[dict], language: str = "auto"
+) -> Generator[str, None, None]:
+    """Stream grounded RAG responses via SSE with model failover and dynamic follow-up extraction."""
+    chunks = retrieve_hybrid_context(document_id, question, match_count=6)
+    if not chunks:
+        wait_msg = (
+            "جاري استخراج النصوص من صفحات الكتاب المصوّر عبر الرؤية الذكية (Vision OCR)... انتظر بضع ثوانٍ حتى تكتمل الدفعة الأولى ثم أعد المحاولة."
+            if language == "ar"
+            else "Vision OCR is currently extracting text from the first pages of this scanned PDF. Please wait a few seconds and retry."
+        )
+        yield f"data: {json.dumps({'type': 'token', 'text': wait_msg}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        return
+
+    sources = [
+        {
+            "page_number": c["page_number"],
+            "snippet": c["content"][:180] + "...",
+            "score": round(c["score"], 4),
+        }
+        for c in chunks
+    ]
+    yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
+
+    context_blocks = "\n\n---\n\n".join(
+        [f"[Page {c['page_number']}]\n{c['content']}" for c in chunks]
+    )
+
+    formatted_history = []
+    for msg in history[-6:]:
+        role = "user" if msg.get("role") == "user" else "model"
+        cleaned_hist = re.sub(r"<<<FOLLOWUPS>>>.*$", "", msg.get("text", ""), flags=re.DOTALL).strip()
+        if cleaned_hist:
+            formatted_history.append(
+                types.Content(role=role, parts=[types.Part.from_text(text=cleaned_hist)])
+            )
+
+    augmented_prompt = f"""
+Retrieved Document Excerpts:
+{context_blocks}
+
+---
+User Message: {question}
+"""
+
+    contents = formatted_history + [
+        types.Content(role="user", parts=[types.Part.from_text(text=augmented_prompt)])
+    ]
+
+    lang_rule = LANGUAGE_INSTRUCTIONS.get(language, LANGUAGE_INSTRUCTIONS["auto"])
+    full_system_instruction = f"{BASE_SYSTEM_PROMPT}\n\nLanguage Requirement:\n{lang_rule}"
+
+    try:
+        active_model, first_chunk, iterator = _open_stream_with_fallback(
+            contents, full_system_instruction
+        )
+        yield f"data: {json.dumps({'type': 'meta', 'model': active_model}, ensure_ascii=False)}\n\n"
+
+        marker = "<<<FOLLOWUPS>>>"
+        pending_buffer = ""
+        in_followups = False
+
+        def handle_text_piece(piece: str):
+            nonlocal pending_buffer, in_followups
+            if not piece:
+                return []
+            events = []
+            if in_followups:
+                pending_buffer += piece
+                return events
+
+            pending_buffer += piece
+            if marker in pending_buffer:
+                visible_part, followup_part = pending_buffer.split(marker, 1)
+                if visible_part:
+                    events.append(
+                        f"data: {json.dumps({'type': 'token', 'text': visible_part}, ensure_ascii=False)}\n\n"
+                    )
+                pending_buffer = followup_part
+                in_followups = True
+            elif len(pending_buffer) > len(marker):
+                safe_len = len(pending_buffer) - len(marker)
+                to_emit = pending_buffer[:safe_len]
+                pending_buffer = pending_buffer[safe_len:]
+                events.append(
+                    f"data: {json.dumps({'type': 'token', 'text': to_emit}, ensure_ascii=False)}\n\n"
+                )
+            return events
+
+        if first_chunk and getattr(first_chunk, "text", None):
+            for ev in handle_text_piece(first_chunk.text):
+                yield ev
+
+        for chunk in iterator:
+            if getattr(chunk, "text", None):
+                for ev in handle_text_piece(chunk.text):
+                    yield ev
+
+        if not in_followups and pending_buffer:
+            yield f"data: {json.dumps({'type': 'token', 'text': pending_buffer}, ensure_ascii=False)}\n\n"
+        elif in_followups and pending_buffer.strip():
+            try:
+                raw_json = pending_buffer.strip()
+                json_match = re.search(r"\[.*\]", raw_json, flags=re.DOTALL)
+                if json_match:
+                    followups = json.loads(json_match.group(0))
+                    if isinstance(followups, list):
+                        yield f"data: {json.dumps({'type': 'followups', 'questions': followups[:3]}, ensure_ascii=False)}\n\n"
+            except Exception:
+                pass
+
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+    except Exception as e:
+        yield f"data: {json.dumps({'type': 'error', 'message': str(e)}, ensure_ascii=False)}\n\n"

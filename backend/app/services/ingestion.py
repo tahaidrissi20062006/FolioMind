@@ -1,0 +1,516 @@
+import os
+import re
+import time
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import fitz  # PyMuPDF
+from google import genai
+from google.genai import types
+from app.core.config import settings
+from app.core.database import get_db_connection
+from app.services.rag_service import get_candidate_models
+
+client = genai.Client(
+    api_key=settings.GEMINI_API_KEY,
+    http_options=types.HttpOptions(api_version="v1beta"),
+)
+
+LANGUAGE_NAMES = {
+    "en": "English",
+    "fr": "French",
+    "ar": "Arabic",
+}
+
+INDEXING_JOBS: dict[str, dict] = {}
+CANCELLED_JOBS: set[str] = set()
+JOBS_LOCK = threading.Lock()
+
+
+def sanitize_text(text: str) -> str:
+    """Remove NUL bytes and invalid UTF-8 surrogates common in Arabic PDFs."""
+    text = text.replace("\x00", "")
+    text = text.encode("utf-8", "ignore").decode("utf-8")
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
+
+
+def chunk_page_text(
+    text: str, page_number: int, chunk_size: int = 1200, overlap: int = 200
+) -> list[dict]:
+    """Split page text into overlapping chunks while preserving exact page metadata."""
+    cleaned = sanitize_text(text)
+    if not cleaned:
+        return []
+
+    chunks = []
+    start = 0
+    text_len = len(cleaned)
+
+    while start < text_len:
+        end = start + chunk_size
+        if end < text_len:
+            last_space = cleaned.rfind(" ", start, end)
+            if last_space > start + (chunk_size // 2):
+                end = last_space
+
+        chunk_content = cleaned[start:end].strip()
+        if len(chunk_content) > 30:
+            chunks.append({
+                "page_number": page_number,
+                "content": chunk_content,
+            })
+
+        start = end - overlap if end < text_len else text_len
+
+    return chunks
+
+
+def get_job_status(document_id: str) -> dict:
+    with JOBS_LOCK:
+        return INDEXING_JOBS.get(
+            document_id,
+            {"status": "ready", "percent": 100, "step": "Indexed"},
+        )
+
+
+def cancel_indexing_job(document_id: str) -> None:
+    with JOBS_LOCK:
+        CANCELLED_JOBS.add(document_id)
+        INDEXING_JOBS[document_id] = {
+            "status": "cancelled",
+            "percent": 0,
+            "step": "Cancelled by user",
+        }
+
+
+def is_job_cancelled(document_id: str) -> bool:
+    with JOBS_LOCK:
+        return document_id in CANCELLED_JOBS
+
+
+def update_job_status(document_id: str, status: str, percent: int, step: str) -> None:
+    with JOBS_LOCK:
+        if document_id in CANCELLED_JOBS:
+            return
+        INDEXING_JOBS[document_id] = {
+            "status": status,
+            "percent": percent,
+            "step": step,
+        }
+
+
+def cleanup_cancelled_document(document_id: str) -> None:
+    """Remove partially indexed document from database and local storage."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM documents WHERE id = %s::uuid;", (document_id,))
+            conn.commit()
+    except Exception:
+        pass
+
+    pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+    if os.path.exists(pdf_path):
+        try:
+            os.remove(pdf_path)
+        except Exception:
+            pass
+
+    with JOBS_LOCK:
+        CANCELLED_JOBS.discard(document_id)
+        INDEXING_JOBS.pop(document_id, None)
+
+
+def embed_single_batch(batch_index: int, batch_rows: list[tuple[int, str]]) -> tuple[int, list[tuple[int, list[float]]]]:
+    """Embed one batch of (chunk_id, content) pairs with retry backoff."""
+    texts = [row[1] for row in batch_rows]
+    chunk_ids = [row[0] for row in batch_rows]
+
+    for attempt in range(3):
+        try:
+            response = client.models.embed_content(
+                model="gemini-embedding-001",
+                contents=texts,
+                config=types.EmbedContentConfig(
+                    task_type="RETRIEVAL_DOCUMENT",
+                    output_dimensionality=768,
+                ),
+            )
+            vectors = [emb.values for emb in response.embeddings]
+            return batch_index, list(zip(chunk_ids, vectors))
+        except Exception as e:
+            if attempt == 2:
+                raise e
+            time.sleep(1.5 * (attempt + 1))
+
+    return batch_index, []
+
+
+def generate_fast_executive_summary(
+    title: str, total_pages: int, chunks: list[dict], language: str = "auto"
+) -> str:
+    """Generate an executive brief rapidly across verified Flash models."""
+    target_lang = LANGUAGE_NAMES.get(language, "the primary language of the document")
+    citation_example = "[ص: 12]" if language == "ar" else "[p. 12]"
+
+    total = len(chunks)
+    if total <= 24:
+        selected = chunks
+    else:
+        head = chunks[:12]
+        mid_start = total // 2
+        middle = chunks[mid_start : mid_start + 6]
+        tail = chunks[-6:]
+        selected = head + middle + tail
+
+    sample_text = "\n\n".join(
+        [f"[Page {c['page_number']}] {c['content'][:650]}" for c in selected]
+    )
+
+    prompt = f"""
+    Document Title: {title} (Total Pages: {total_pages})
+    Analyze the structural excerpts below and generate an executive report in {target_lang} containing:
+    1. **Core Thesis & Scope**: A concise synthesis of the document's subject and methodology.
+    2. **Structural Outline & Key Sections**: Major topics and chapters identified with page references.
+    3. **Top 5 Key Takeaways**: Core insights with exact page citations formatted as {citation_example}.
+
+    Document Excerpts:
+    {sample_text}
+    """
+
+    last_err: Exception | None = None
+    for model_name in get_candidate_models():
+        def _gen(m_name: str):
+            res = client.models.generate_content(
+                model=m_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.2),
+            )
+            return res.text
+
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            text = pool.submit(_gen, model_name).result(timeout=20.0)
+            pool.shutdown(wait=False)
+            if text:
+                return text
+        except Exception as e:
+            pool.shutdown(wait=False, cancel_futures=True)
+            last_err = e
+            continue
+
+    raise last_err or RuntimeError("Unable to generate summary across available models.")
+
+
+def _ocr_page_image(page_num: int, img_bytes: bytes, mime_type: str) -> tuple[int, str]:
+    """Extract verbatim text from a rendered page image via Gemini Vision."""
+    prompt = (
+        "Extract all readable text from this scanned book page accurately and verbatim. "
+        "Preserve natural reading order, headings, and paragraphs. "
+        "Do not add any commentary or markdown fences. "
+        "If the page is completely blank with no text, reply with exactly: EMPTY_PAGE"
+    )
+
+    for model_name in get_candidate_models()[:2]:
+        try:
+            res = client.models.generate_content(
+                model=model_name,
+                contents=[
+                    types.Part.from_bytes(data=img_bytes, mime_type=mime_type),
+                    prompt,
+                ],
+                config=types.GenerateContentConfig(temperature=0.0),
+            )
+            extracted = (res.text or "").strip()
+            if not extracted or "EMPTY_PAGE" in extracted:
+                return page_num, ""
+            return page_num, extracted
+        except Exception:
+            continue
+
+    return page_num, ""
+
+
+def run_background_vectorization(
+    document_id: str,
+    title: str,
+    total_pages: int,
+    chunks: list[dict],
+    language: str,
+    start_pct: int = 15,
+) -> None:
+    """Parallel batch embedding + resilient executive summary."""
+    try:
+        if is_job_cancelled(document_id):
+            cleanup_cancelled_document(document_id)
+            return
+
+        update_job_status(document_id, "indexing", start_pct, "Loading chunk IDs...")
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, content FROM document_chunks WHERE document_id = %s::uuid ORDER BY id ASC;",
+                    (document_id,),
+                )
+                db_rows = [(r["id"], r["content"]) for r in cur.fetchall()]
+
+        total_rows = len(db_rows)
+        if total_rows == 0:
+            update_job_status(document_id, "error", 0, "No indexable text found in document.")
+            return
+
+        batch_size = 100
+        batches = [
+            (idx, db_rows[i : i + batch_size])
+            for idx, i in enumerate(range(0, total_rows, batch_size))
+        ]
+        total_batches = len(batches)
+        completed_batches = 0
+
+        vec_start = start_pct + 5
+        vec_span = max(10, 88 - vec_start)
+
+        update_job_status(
+            document_id,
+            "indexing",
+            vec_start,
+            f"Vectorizing {total_rows} chunks in parallel...",
+        )
+
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            futures = {
+                executor.submit(embed_single_batch, b_idx, b_rows): b_idx
+                for b_idx, b_rows in batches
+            }
+
+            for future in as_completed(futures):
+                if is_job_cancelled(document_id):
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    cleanup_cancelled_document(document_id)
+                    return
+
+                _, id_vector_pairs = future.result()
+
+                with get_db_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "CREATE TEMP TABLE tmp_vec (id BIGINT, emb VECTOR(768)) ON COMMIT DROP;"
+                        )
+                        with cur.copy("COPY tmp_vec (id, emb) FROM STDIN") as copy:
+                            for cid, vec in id_vector_pairs:
+                                vec_str = f"[{','.join(map(str, vec))}]"
+                                copy.write_row((cid, vec_str))
+                        cur.execute(
+                            """
+                            UPDATE document_chunks AS dc
+                            SET embedding = tv.emb
+                            FROM tmp_vec AS tv
+                            WHERE dc.id = tv.id;
+                            """
+                        )
+                    conn.commit()
+
+                completed_batches += 1
+                pct = vec_start + int((completed_batches / max(1, total_batches)) * vec_span)
+                update_job_status(
+                    document_id,
+                    "indexing",
+                    pct,
+                    f"Vectorizing ({completed_batches}/{total_batches} batches)...",
+                )
+
+        if is_job_cancelled(document_id):
+            cleanup_cancelled_document(document_id)
+            return
+
+        update_job_status(document_id, "indexing", 92, "Generating executive summary...")
+        summary = generate_fast_executive_summary(title, total_pages, chunks, language)
+
+        if is_job_cancelled(document_id):
+            cleanup_cancelled_document(document_id)
+            return
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE documents SET summary = %s WHERE id = %s::uuid;",
+                    (summary, document_id),
+                )
+            conn.commit()
+
+        update_job_status(document_id, "ready", 100, "Fully indexed")
+
+    except Exception as e:
+        if is_job_cancelled(document_id):
+            cleanup_cancelled_document(document_id)
+        else:
+            update_job_status(document_id, "error", 0, f"Indexing error: {str(e)}")
+
+
+def run_background_ocr_and_vectorization(
+    document_id: str, pdf_path: str, title: str, total_pages: int, language: str
+) -> None:
+    """Background Vision OCR pipeline for scanned image-only PDFs."""
+    all_ocr_chunks: list[dict] = []
+    batch_pages = 12
+
+    try:
+        doc = fitz.open(pdf_path)
+        try:
+            for start_idx in range(0, total_pages, batch_pages):
+                if is_job_cancelled(document_id):
+                    cleanup_cancelled_document(document_id)
+                    return
+
+                end_idx = min(start_idx + batch_pages, total_pages)
+                rendered_batch: list[tuple[int, bytes, str]] = []
+
+                for p_idx in range(start_idx, end_idx):
+                    pix = doc[p_idx].get_pixmap(dpi=130)
+                    try:
+                        img_bytes = pix.tobytes("jpeg")
+                        mime_type = "image/jpeg"
+                    except Exception:
+                        img_bytes = pix.tobytes("png")
+                        mime_type = "image/png"
+                    rendered_batch.append((p_idx + 1, img_bytes, mime_type))
+
+                page_texts: dict[int, str] = {}
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    futures = [
+                        pool.submit(_ocr_page_image, p_num, b_data, m_type)
+                        for p_num, b_data, m_type in rendered_batch
+                    ]
+                    for fut in as_completed(futures):
+                        p_num, text = fut.result()
+                        if text:
+                            page_texts[p_num] = text
+
+                batch_chunks: list[dict] = []
+                for p_num in sorted(page_texts.keys()):
+                    batch_chunks.extend(chunk_page_text(page_texts[p_num], p_num))
+
+                if batch_chunks:
+                    all_ocr_chunks.extend(batch_chunks)
+                    with get_db_connection() as conn:
+                        with conn.cursor() as cur:
+                            with cur.copy(
+                                "COPY document_chunks (document_id, page_number, content) FROM STDIN"
+                            ) as copy:
+                                for chunk in batch_chunks:
+                                    copy.write_row((
+                                        document_id,
+                                        chunk["page_number"],
+                                        chunk["content"],
+                                    ))
+                        conn.commit()
+
+                pct = 5 + int((end_idx / max(1, total_pages)) * 45)
+                update_job_status(
+                    document_id,
+                    "indexing",
+                    pct,
+                    f"Vision OCR ({end_idx}/{total_pages} pages)...",
+                )
+        finally:
+            doc.close()
+
+        if not all_ocr_chunks:
+            update_job_status(
+                document_id,
+                "error",
+                0,
+                "Could not extract readable text from scanned images.",
+            )
+            return
+
+        run_background_vectorization(
+            document_id, title, total_pages, all_ocr_chunks, language, start_pct=52
+        )
+
+    except Exception as e:
+        if is_job_cancelled(document_id):
+            cleanup_cancelled_document(document_id)
+        else:
+            update_job_status(document_id, "error", 0, f"OCR error: {str(e)}")
+
+
+def ingest_pdf_fast(temp_file_path: str, original_title: str, language: str = "auto") -> dict:
+    """Instant ingestion supporting both native text PDFs and scanned image-only PDFs via Vision OCR."""
+    doc = fitz.open(temp_file_path)
+    total_pages = len(doc)
+
+    all_chunks = []
+    for page_idx in range(total_pages):
+        page_num = page_idx + 1
+        page_text = doc[page_idx].get_text("text")
+        page_chunks = chunk_page_text(page_text, page_num)
+        all_chunks.extend(page_chunks)
+    doc.close()
+
+    is_scanned_pdf = len(all_chunks) == 0
+
+    placeholder_summary = (
+        "Vision OCR is extracting text from this scanned PDF and synthesizing the executive summary in the background..."
+        if is_scanned_pdf
+        else "Executive summary is being synthesized in the background while you explore the document..."
+    )
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO documents (title, total_pages, summary)
+                VALUES (%s, %s, %s)
+                RETURNING id, title, total_pages, summary, created_at;
+                """,
+                (original_title, total_pages, placeholder_summary),
+            )
+            doc_record = cur.fetchone()
+            document_id = str(doc_record["id"])
+
+            os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+            final_pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+            os.replace(temp_file_path, final_pdf_path)
+
+            if not is_scanned_pdf:
+                with cur.copy(
+                    "COPY document_chunks (document_id, page_number, content) FROM STDIN"
+                ) as copy:
+                    for chunk in all_chunks:
+                        copy.write_row((
+                            doc_record["id"],
+                            chunk["page_number"],
+                            chunk["content"],
+                        ))
+        conn.commit()
+
+    if is_scanned_pdf:
+        update_job_status(
+            document_id, "indexing", 5, f"Starting Vision OCR (0/{total_pages} pages)..."
+        )
+        worker = threading.Thread(
+            target=run_background_ocr_and_vectorization,
+            args=(document_id, final_pdf_path, original_title, total_pages, language),
+            daemon=True,
+        )
+        worker.start()
+    else:
+        update_job_status(document_id, "indexing", 10, "Starting parallel vectorization...")
+        worker = threading.Thread(
+            target=run_background_vectorization,
+            args=(document_id, original_title, total_pages, all_chunks, language, 15),
+            daemon=True,
+        )
+        worker.start()
+
+    return {
+        "id": document_id,
+        "title": doc_record["title"],
+        "total_pages": doc_record["total_pages"],
+        "chunks_indexed": len(all_chunks),
+        "summary": doc_record["summary"],
+        "created_at": doc_record["created_at"].isoformat(),
+        "job": get_job_status(document_id),
+    }

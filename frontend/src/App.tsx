@@ -1,0 +1,1331 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  FileText,
+  UploadCloud,
+  Send,
+  Trash2,
+  BookOpen,
+  MessageSquare,
+  Sparkles,
+  Loader2,
+  Plus,
+  Globe,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Check,
+  Layers,
+  Compass,
+  Square,
+  X,
+  RotateCcw,
+  Eraser,
+  Code2,
+  Lightbulb,
+  HelpCircle,
+  ListChecks,
+} from 'lucide-react';
+
+const API_BASE = 'http://localhost:8000';
+
+type LangCode = 'en' | 'fr' | 'ar';
+
+const TRANSLATIONS: Record<
+  LangCode,
+  {
+    dir: 'ltr' | 'rtl';
+    badge: string;
+    subtitle: string;
+    uploadBtn: string;
+    uploadingBtn: string;
+    stopBtn: string;
+    clearChatBtn: string;
+    retryBtn: string;
+    libraryTitle: string;
+    emptyLibrary: string;
+    pages: string;
+    deleteConfirm: string;
+    pageLabel: string;
+    tabChat: string;
+    tabSummary: string;
+    noSummary: string;
+    emptyChatTitle: string;
+    emptyChatDesc: string;
+    suggestedPrompts: string[];
+    quickActions: { label: string; prompt: string }[];
+    searchingState: string;
+    followUpLabel: string;
+    sourceRef: string;
+    inputPlaceholder: string;
+    welcomeTitle: string;
+    welcomeHighlight: string;
+    welcomeDesc: string;
+    dropzoneTitle: string;
+    dropzoneSub: string;
+    features: string[];
+    jumpTooltip: string;
+    copyTooltip: string;
+  }
+> = {
+  en: {
+    dir: 'ltr',
+    badge: 'HYBRID VECTOR + RRF ENGINE',
+    subtitle: 'AI Research Studio',
+    uploadBtn: 'New Document',
+    uploadingBtn: 'Extracting Text...',
+    stopBtn: 'Stop',
+    clearChatBtn: 'Clear Chat',
+    retryBtn: 'Retry',
+    libraryTitle: 'Knowledge Vault',
+    emptyLibrary: 'No documents indexed yet',
+    pages: 'pages',
+    deleteConfirm: 'Delete this document and its vector embeddings permanently?',
+    pageLabel: 'Page',
+    tabChat: 'Research Assistant',
+    tabSummary: 'Executive Brief',
+    noSummary: 'No executive summary available for this document.',
+    emptyChatTitle: 'Interrogate Your Document',
+    emptyChatDesc:
+      'Every answer is synthesized from hybrid retrieval and anchored to verifiable page citations.',
+    suggestedPrompts: [
+      'Summarize the core thesis and methodology',
+      'List the main chapters with page numbers',
+      'What are the most critical conclusions?',
+    ],
+    quickActions: [
+      { label: 'Summarize', prompt: 'Provide a clear, structured summary of the key points in this document.' },
+      { label: 'Explain Simply', prompt: 'Explain the main concepts of this document in simple, intuitive terms.' },
+      { label: 'Key Concepts', prompt: 'Extract and define the most important concepts and terminology with page numbers.' },
+      { label: 'Quiz Me', prompt: 'Create a 5-question interactive quiz based on this document to test my understanding, with answers at the bottom.' },
+    ],
+    searchingState: 'Retrieving context & synthesizing...',
+    followUpLabel: 'Suggested follow-ups',
+    sourceRef: 'p.',
+    inputPlaceholder: 'Ask anything, request a summary, or quiz yourself...',
+    welcomeTitle: 'Transform massive documents into',
+    welcomeHighlight: 'verifiable intelligence.',
+    welcomeDesc:
+      'Upload PDF books, research papers, or encyclopedias up to thousands of pages. FolioMind opens them in seconds and grounds every answer with one-click page citations.',
+    dropzoneTitle: 'Drop your PDF here, or click to browse',
+    dropzoneSub: 'Instant loading for 30 to 5,000+ page PDFs in English, French & Arabic',
+    features: ['Instant Sub-2s Opening', 'Parallel Vector Indexing', 'Zero-Hallucination Grounding'],
+    jumpTooltip: 'Jump to page',
+    copyTooltip: 'Copy response',
+  },
+  fr: {
+    dir: 'ltr',
+    badge: 'MOTEUR HYBRIDE VECTEUR + RRF',
+    subtitle: 'Studio de Recherche IA',
+    uploadBtn: 'Nouveau Document',
+    uploadingBtn: 'Extraction...',
+    stopBtn: 'Arrêter',
+    clearChatBtn: 'Effacer',
+    retryBtn: 'Réessayer',
+    libraryTitle: 'Bibliothèque',
+    emptyLibrary: 'Aucun document indexé',
+    pages: 'pages',
+    deleteConfirm: 'Supprimer définitivement ce document et ses index vectoriels ?',
+    pageLabel: 'Page',
+    tabChat: 'Assistant de Recherche',
+    tabSummary: 'Synthèse Exécutive',
+    noSummary: 'Aucune synthèse disponible pour ce document.',
+    emptyChatTitle: 'Interrogez votre document',
+    emptyChatDesc:
+      'Chaque réponse est générée par recherche hybride et ancrée à des citations de pages cliquables.',
+    suggestedPrompts: [
+      'Résume la thèse centrale et la méthodologie',
+      'Liste les chapitres principaux avec leurs pages',
+      'Quelles sont les conclusions majeures ?',
+    ],
+    quickActions: [
+      { label: 'Résumer', prompt: 'Fais un résumé clair et structuré des points essentiels de ce document.' },
+      { label: 'Expliquer simplement', prompt: 'Explique les concepts principaux de ce document de façon simple et pédagogique.' },
+      { label: 'Concepts clés', prompt: 'Extrais et définis les notions et termes clés avec leurs numéros de pages.' },
+      { label: 'Quiz', prompt: 'Prépare un quiz interactif de 5 questions sur ce document avec les réponses à la fin.' },
+    ],
+    searchingState: 'Extraction et synthèse en cours...',
+    followUpLabel: 'Questions suggérées',
+    sourceRef: 'p.',
+    inputPlaceholder: 'Posez une question, demandez un résumé ou un quiz...',
+    welcomeTitle: 'Transformez vos documents massifs en',
+    welcomeHighlight: 'intelligence vérifiable.',
+    welcomeDesc:
+      'Importez des livres ou encyclopédies PDF jusqu’à 5 000 pages. FolioMind les ouvre en quelques secondes avec des citations interactives.',
+    dropzoneTitle: 'Glissez votre PDF ici, ou cliquez pour parcourir',
+    dropzoneSub: 'Ouverture instantanée (30 à 5 000+ pages) en Français, Anglais et Arabe',
+    features: ['Ouverture Instantanée', 'Indexation Parallèle', 'Zéro Hallucination'],
+    jumpTooltip: 'Aller à la page',
+    copyTooltip: 'Copier la réponse',
+  },
+  ar: {
+    dir: 'rtl',
+    badge: 'محرك البحث الهجين VECTOR + RRF',
+    subtitle: 'استوديو البحث الذكي',
+    uploadBtn: 'مستند جديد',
+    uploadingBtn: 'جاري استخراج النصوص...',
+    stopBtn: 'إيقاف',
+    clearChatBtn: 'مسح المحادثة',
+    retryBtn: 'إعادة المحاولة',
+    libraryTitle: 'خزنة المعرفة',
+    emptyLibrary: 'لا توجد مستندات مفهرسة بعد',
+    pages: 'صفحة',
+    deleteConfirm: 'هل تريد حذف هذا المستند وفهارسه المتجهة نهائياً؟',
+    pageLabel: 'صفحة',
+    tabChat: 'المساعد البحثي',
+    tabSummary: 'الملخص التنفيذي',
+    noSummary: 'لا يتوفر ملخص تنفيذي لهذا المستند.',
+    emptyChatTitle: 'حاور مستندك بدقة أكاديمية',
+    emptyChatDesc:
+      'تُبنى كل إجابة عبر الاسترجاع الهجين وتُوثّق بأرقام الصفحات القابلة للنقر المباشر.',
+    suggestedPrompts: [
+      'لخّص الفكرة المحورية ومنهجية الكتاب',
+      'استخرج فهرس الأبواب الرئيسية مع أرقام الصفحات',
+      'ما أبرز القضايا والنتائج التي خلص إليها المؤلف؟',
+    ],
+    quickActions: [
+      { label: 'تلخيص شامل', prompt: 'قدّم ملخصاً منظماً وواضحاً لأهم أفكار هذا المستند مع أرقام الصفحات.' },
+      { label: 'شرح مبسط', prompt: 'اشرح المفاهيم الرئيسية في هذا المستند بأسلوب مبسط وواضح مع أمثلة.' },
+      { label: 'المفاهيم الأساسية', prompt: 'استخرج أهم المصطلحات والمفاهيم الواردة في المستند وعرّفها مع التوثيق.' },
+      { label: 'اختبر فهمي', prompt: 'أنشئ اختباراً تفاعلياً من 5 أسئلة حول محتوى هذا المستند مع وضع الإجابات في الأسفل.' },
+    ],
+    searchingState: 'جاري البحث وصياغة الإجابة...',
+    followUpLabel: 'أسئلة متابعة مقترحة',
+    sourceRef: 'ص',
+    inputPlaceholder: 'اكتب سؤالك، اطلب شرحاً مبسطاً، أو اختباراً تفاعلياً...',
+    welcomeTitle: 'حوّل الكتب والموسوعات الضخمة إلى',
+    welcomeHighlight: 'معرفة موثّقة بدقة.',
+    welcomeDesc:
+      'ارفع الكتب والأبحاث حتى 5000 صفحة بصيغة PDF؛ يفتحها FolioMind في ثوانٍ معدودة ويُوثّق كل إجابة بزر ينقلك للصفحة فوراً.',
+    dropzoneTitle: 'اسحب ملف PDF وأفلته هنا، أو انقر للاختيار',
+    dropzoneSub: 'فتح فوري للملفات من 30 إلى 5000+ صفحة بالعربية والفرنسية والإنجليزية',
+    features: ['فتح فوري في ثوانٍ', 'فهرسة متوازية سريعة', 'توثيق تفاعلي للصفحات'],
+    jumpTooltip: 'الانتقال إلى الصفحة',
+    copyTooltip: 'نسخ الإجابة',
+  },
+};
+
+interface JobStatus {
+  status: 'indexing' | 'ready' | 'cancelled' | 'error';
+  percent: number;
+  step: string;
+}
+
+interface DocumentItem {
+  id: string;
+  title: string;
+  total_pages: number;
+  summary?: string;
+  created_at: string;
+  job?: JobStatus;
+}
+
+interface SourceCitation {
+  page_number: number;
+  snippet: string;
+  score: number;
+}
+
+interface ChatMessage {
+  role: 'user' | 'model';
+  text: string;
+  sources?: SourceCitation[];
+  followups?: string[];
+  modelUsed?: string;
+  responseTime?: string;
+  isError?: boolean;
+}
+
+function CodeBlock({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div dir="ltr" className="my-3 rounded-xl overflow-hidden border border-white/[0.1] bg-[#07090F]">
+      <div className="px-3.5 py-1.5 bg-white/[0.04] border-b border-white/[0.07] flex items-center justify-between text-[11px] text-slate-400">
+        <span className="font-mono uppercase tracking-wider text-cyan-300">
+          {language || 'code'}
+        </span>
+        <button
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1 hover:text-white transition cursor-pointer"
+        >
+          {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+      <pre className="p-3.5 text-xs font-mono text-slate-200 overflow-x-auto leading-relaxed">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+export default function App() {
+  const [lang, setLang] = useState<LangCode>('en');
+  const t = TRANSLATIONS[lang];
+
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
+  const [activeTab, setActiveTab] = useState<'chat' | 'summary'>('chat');
+  const [pdfPage, setPdfPage] = useState<number>(1);
+
+  const [isUploading, setIsUploading] = useState(false);
+  const [backgroundJob, setBackgroundJob] = useState<JobStatus | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [inputQuestion, setInputQuestion] = useState('');
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    fetchDocuments();
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Live response timer while streaming
+  useEffect(() => {
+    if (!isStreaming) return;
+    const start = Date.now();
+    setElapsedSeconds(0);
+    const interval = setInterval(() => {
+      setElapsedSeconds(Number(((Date.now() - start) / 1000).toFixed(1)));
+    }, 100);
+    return () => clearInterval(interval);
+  }, [isStreaming]);
+
+  useEffect(() => {
+    if (!selectedDoc || !backgroundJob || backgroundJob.status !== 'indexing') return;
+
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/documents/${selectedDoc.id}/status`);
+        const job: JobStatus = await res.json();
+        setBackgroundJob(job);
+
+        if (job.status === 'ready') {
+          clearInterval(timer);
+          const docRes = await fetch(`${API_BASE}/api/documents/${selectedDoc.id}`);
+          if (docRes.ok) {
+            const refreshed: DocumentItem = await docRes.json();
+            setSelectedDoc(refreshed);
+          }
+        } else if (job.status === 'error' || job.status === 'cancelled') {
+          clearInterval(timer);
+        }
+      } catch {
+        clearInterval(timer);
+      }
+    }, 1500);
+
+    return () => clearInterval(timer);
+  }, [selectedDoc?.id, backgroundJob?.status]);
+
+  const fetchDocuments = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/documents`);
+      const data: DocumentItem[] = await res.json();
+      setDocuments(data);
+      if (data.length > 0 && !selectedDoc) {
+        selectDocument(data[0].id);
+      }
+    } catch (err) {
+      console.error('Error fetching documents:', err);
+    }
+  };
+
+  const selectDocument = async (docId: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/documents/${docId}`);
+      if (!res.ok) return;
+      const fullDoc: DocumentItem = await res.json();
+      setSelectedDoc(fullDoc);
+      setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
+      setPdfPage(1);
+      setMessages([]);
+    } catch (err) {
+      console.error('Error loading document details:', err);
+    }
+  };
+
+  const uploadPdfFile = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      alert('Please select a valid PDF file.');
+      return;
+    }
+
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    setIsUploading(true);
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('language', lang);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/documents/upload`, {
+        method: 'POST',
+        body: formData,
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.detail || 'Upload failed');
+      }
+
+      const newDoc: DocumentItem = await res.json();
+      await fetchDocuments();
+      setSelectedDoc(newDoc);
+      setBackgroundJob(newDoc.job || { status: 'indexing', percent: 15, step: 'Vectorizing...' });
+      setPdfPage(1);
+      setMessages([]);
+      setActiveTab('chat');
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        alert(err.message || 'An error occurred while uploading the document.');
+      }
+    } finally {
+      setIsUploading(false);
+      uploadAbortRef.current = null;
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleCancelUploadOrIndexing = async () => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+      setIsUploading(false);
+      return;
+    }
+
+    if (selectedDoc && backgroundJob?.status === 'indexing') {
+      const docIdToCancel = selectedDoc.id;
+      setBackgroundJob(null);
+      try {
+        await fetch(`${API_BASE}/api/documents/${docIdToCancel}/cancel`, {
+          method: 'POST',
+        });
+        const updated = documents.filter((d) => d.id !== docIdToCancel);
+        setDocuments(updated);
+        if (updated.length > 0) {
+          selectDocument(updated[0].id);
+        } else {
+          setSelectedDoc(null);
+          setMessages([]);
+        }
+      } catch (err) {
+        console.error('Cancel error:', err);
+      }
+    }
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) uploadPdfFile(file);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) uploadPdfFile(file);
+  };
+
+  const handleDeleteDocument = async (docId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm(t.deleteConfirm)) return;
+
+    try {
+      await fetch(`${API_BASE}/api/documents/${docId}`, { method: 'DELETE' });
+      const updated = documents.filter((d) => d.id !== docId);
+      setDocuments(updated);
+      if (selectedDoc?.id === docId) {
+        setBackgroundJob(null);
+        if (updated.length > 0) {
+          selectDocument(updated[0].id);
+        } else {
+          setSelectedDoc(null);
+          setMessages([]);
+        }
+      }
+    } catch (err) {
+      console.error('Delete error:', err);
+    }
+  };
+
+  const jumpToPage = (page: number) => {
+    if (!selectedDoc) return;
+    const validPage = Math.max(1, Math.min(page, selectedDoc.total_pages));
+    setPdfPage(validPage);
+  };
+
+  const handleCopyText = (text: string, idx: number) => {
+    navigator.clipboard.writeText(text);
+    setCopiedIndex(idx);
+    setTimeout(() => setCopiedIndex(null), 2000);
+  };
+
+  const handleStopStreaming = () => {
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
+      setIsStreaming(false);
+    }
+  };
+
+  // Immutable helper to update the last assistant message safely under React StrictMode
+  const updateLastMessage = (updater: (msg: ChatMessage) => ChatMessage) => {
+    setMessages((prev) => {
+      if (prev.length === 0) return prev;
+      const lastIndex = prev.length - 1;
+      const updatedLast = updater({ ...prev[lastIndex] });
+      return [...prev.slice(0, lastIndex), updatedLast];
+    });
+  };
+
+  const submitQuestion = async (questionText: string, replaceFromIndex?: number) => {
+    if (!questionText.trim() || !selectedDoc || isStreaming) return;
+
+    const question = questionText.trim();
+    const requestStart = Date.now();
+    setInputQuestion('');
+
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
+    const baseMessages =
+      replaceFromIndex !== undefined ? messages.slice(0, replaceFromIndex) : messages;
+    const historyPayload = baseMessages
+      .filter((m) => !m.isError)
+      .map((m) => ({ role: m.role, text: m.text }));
+
+    setMessages([
+      ...baseMessages,
+      { role: 'user', text: question },
+      { role: 'model', text: '', sources: [], followups: [] },
+    ]);
+    setIsStreaming(true);
+
+    try {
+      const response = await fetch(`${API_BASE}/api/chat/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          document_id: selectedDoc.id,
+          question,
+          history: historyPayload,
+          language: lang,
+        }),
+      });
+
+      if (!response.body) throw new Error('No stream response from server.');
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const payload = JSON.parse(line.slice(6));
+
+          if (payload.type === 'sources') {
+            updateLastMessage((m) => ({ ...m, sources: payload.sources }));
+          } else if (payload.type === 'meta') {
+            updateLastMessage((m) => ({ ...m, modelUsed: payload.model }));
+          } else if (payload.type === 'token') {
+            updateLastMessage((m) => ({ ...m, text: m.text + payload.text }));
+          } else if (payload.type === 'followups') {
+            updateLastMessage((m) => ({ ...m, followups: payload.questions }));
+          } else if (payload.type === 'done') {
+            const totalSec = ((Date.now() - requestStart) / 1000).toFixed(1);
+            updateLastMessage((m) => ({ ...m, responseTime: `${totalSec}s` }));
+          } else if (payload.type === 'error') {
+            updateLastMessage((m) => ({ ...m, text: payload.message, isError: true }));
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err.name === 'AbortError') {
+        updateLastMessage((m) => ({
+          ...m,
+          text: m.text || '⏹ Stopped.',
+        }));
+      } else {
+        updateLastMessage((m) => ({
+          ...m,
+          text: `Connection error: ${err.message}`,
+          isError: true,
+        }));
+      }
+    } finally {
+      setIsStreaming(false);
+      chatAbortRef.current = null;
+    }
+  };
+
+  const handleRetryMessage = (modelMsgIndex: number) => {
+    const prevUserMsg = messages[modelMsgIndex - 1];
+    if (prevUserMsg && prevUserMsg.role === 'user') {
+      submitQuestion(prevUserMsg.text, modelMsgIndex - 1);
+    }
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitQuestion(inputQuestion);
+  };
+
+  // Render inline markdown: single/multi page citations, bold, italic, and inline code
+  const renderInlineContent = (text: string) => {
+    const tokens = text.split(
+      /(\[(?:ص|p\.?|page)\s*:?\s*\d+(?:\s*[,،\-–]\s*(?:(?:ص|p\.?|page)\s*:?\s*)?\d+)*\]|\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`]+`)/gi
+    );
+
+    return tokens.map((token, index) => {
+      const citationGroupMatch = token.match(
+        /^\[(?:ص|p\.?|page)\s*:?\s*\d+(?:\s*[,،\-–]\s*(?:(?:ص|p\.?|page)\s*:?\s*)?\d+)*\]$/i
+      );
+
+      if (citationGroupMatch) {
+        const pageNumbers = token.match(/\d+/g) || [];
+        const isArabic = /ص/.test(token);
+
+        return (
+          <React.Fragment key={index}>
+            {pageNumbers.map((numStr, pIdx) => {
+              const pageNum = parseInt(numStr, 10);
+              const label = isArabic ? `ص: ${pageNum}` : `p. ${pageNum}`;
+              return (
+                <button
+                  key={`${index}-${pIdx}`}
+                  onClick={() => jumpToPage(pageNum)}
+                  title={`${t.jumpTooltip} ${pageNum}`}
+                  className="mx-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-500/20 to-cyan-500/20 px-2.5 py-0.5 text-xs font-semibold text-cyan-300 border border-cyan-400/30 hover:border-cyan-300 hover:from-violet-500/40 hover:to-cyan-500/40 hover:text-white transition-all shadow-sm cursor-pointer"
+                >
+                  <BookOpen className="w-3 h-3 text-cyan-400" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </React.Fragment>
+        );
+      }
+
+      const boldMatch = token.match(/^\*\*([^*]+)\*\*$/);
+      if (boldMatch) {
+        return (
+          <strong key={index} className="font-semibold text-white">
+            {boldMatch[1]}
+          </strong>
+        );
+      }
+
+      const italicMatch = token.match(/^\*([^*\n]+)\*$/);
+      if (italicMatch) {
+        return (
+          <em key={index} className="italic text-slate-300">
+            {italicMatch[1]}
+          </em>
+        );
+      }
+
+      const codeMatch = token.match(/^`([^`]+)`$/);
+      if (codeMatch) {
+        return (
+          <code
+            key={index}
+            dir="ltr"
+            className="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/[0.08] text-cyan-200 font-mono text-xs"
+          >
+            {codeMatch[1]}
+          </code>
+        );
+      }
+
+      return <span key={index}>{token}</span>;
+    });
+  };
+
+  // Render rich structured Markdown blocks (headings, dividers, lists, blockquotes, fenced code)
+  const renderRichMarkdown = (text: string) => {
+    const segments = text.split(/(```[\s\S]*?```)/g);
+    return segments.map((segment, segIdx) => {
+      if (segment.startsWith('```') && segment.endsWith('```')) {
+        const lines = segment.slice(3, -3).split('\n');
+        const langTag = lines[0]?.trim() || '';
+        const codeBody = lines.slice(1).join('\n');
+        return <CodeBlock key={segIdx} language={langTag} code={codeBody} />;
+      }
+
+      const lines = segment.split('\n');
+      return (
+        <div key={segIdx} className="space-y-1.5">
+          {lines.map((line, lIdx) => {
+            const trimmed = line.trim();
+            if (!trimmed) return <div key={lIdx} className="h-1.5" />;
+
+            if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
+              return <hr key={lIdx} className="my-3 border-white/[0.08]" />;
+            }
+            if (trimmed.startsWith('### ')) {
+              return (
+                <h4 key={lIdx} className="text-sm font-bold text-cyan-300 pt-2">
+                  {renderInlineContent(trimmed.slice(4))}
+                </h4>
+              );
+            }
+            if (trimmed.startsWith('## ')) {
+              return (
+                <h3
+                  key={lIdx}
+                  className="text-base font-bold text-white pt-3 pb-1 border-b border-white/[0.07]"
+                >
+                  {renderInlineContent(trimmed.slice(3))}
+                </h3>
+              );
+            }
+            if (trimmed.startsWith('# ')) {
+              return (
+                <h2 key={lIdx} className="text-lg font-extrabold text-white pt-3">
+                  {renderInlineContent(trimmed.slice(2))}
+                </h2>
+              );
+            }
+            if (trimmed.startsWith('> ')) {
+              return (
+                <blockquote
+                  key={lIdx}
+                  className="border-s-2 border-cyan-400 ps-3 py-1 my-1 text-slate-300 italic bg-white/[0.02] rounded-e-lg"
+                >
+                  {renderInlineContent(trimmed.slice(2))}
+                </blockquote>
+              );
+            }
+            if (/^[-*•]\s+/.test(trimmed)) {
+              return (
+                <div key={lIdx} className="flex items-start gap-2 ps-1">
+                  <span className="mt-2 w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0" />
+                  <div className="flex-1">{renderInlineContent(trimmed.replace(/^[-*•]\s+/, ''))}</div>
+                </div>
+              );
+            }
+            const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
+            if (numMatch) {
+              return (
+                <div key={lIdx} className="flex items-start gap-2 ps-1">
+                  <span className="font-semibold text-cyan-400 shrink-0">{numMatch[1]}</span>
+                  <div className="flex-1">{renderInlineContent(numMatch[2])}</div>
+                </div>
+              );
+            }
+
+            return <p key={lIdx}>{renderInlineContent(line)}</p>;
+          })}
+        </div>
+      );
+    });
+  };
+
+  return (
+    <div
+      dir={t.dir}
+      className="relative flex h-screen bg-[#06070C] text-slate-100 overflow-hidden font-sans selection:bg-violet-500/30 selection:text-violet-200"
+    >
+      {/* Ambient Aurora Background Lighting */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-32 -start-32 w-96 h-96 rounded-full bg-violet-600/15 blur-[120px]" />
+        <div className="absolute top-1/3 end-1/4 w-[28rem] h-[28rem] rounded-full bg-cyan-500/10 blur-[140px]" />
+        <div className="absolute -bottom-32 start-1/3 w-96 h-96 rounded-full bg-fuchsia-600/10 blur-[130px]" />
+      </div>
+
+      {/* Glassmorphic Sidebar */}
+      <aside className="relative z-10 w-76 bg-[#0B0D15]/85 backdrop-blur-2xl border-e border-white/[0.07] flex flex-col shrink-0">
+        <div className="p-5 border-b border-white/[0.06]">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="relative w-10 h-10 rounded-2xl bg-gradient-to-tr from-violet-600 via-fuchsia-500 to-cyan-400 p-[1px] shadow-lg shadow-violet-500/25">
+              <div className="w-full h-full rounded-2xl bg-[#0D101B] flex items-center justify-center">
+                <Sparkles className="w-5 h-5 text-cyan-300" />
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <h1 className="font-bold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
+                  FolioMind
+                </h1>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/25">
+                  AI
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">{t.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between bg-white/[0.03] p-1 rounded-xl border border-white/[0.07]">
+            <div className="flex items-center gap-1.5 px-2 text-slate-400">
+              <Globe className="w-3.5 h-3.5 text-cyan-400" />
+            </div>
+            <div className="flex gap-1">
+              {(['en', 'fr', 'ar'] as LangCode[]).map((code) => (
+                <button
+                  key={code}
+                  onClick={() => setLang(code)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold uppercase transition-all cursor-pointer ${
+                    lang === code
+                      ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  {code === 'ar' ? 'عربي' : code}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf"
+            onChange={handleFileInputChange}
+            className="hidden"
+          />
+          {isUploading ? (
+            <div className="flex gap-2">
+              <div className="flex-1 py-2.5 px-3 rounded-xl bg-violet-600/20 border border-violet-500/30 text-cyan-300 font-medium text-xs flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span className="truncate">{t.uploadingBtn}</span>
+              </div>
+              <button
+                onClick={handleCancelUploadOrIndexing}
+                className="px-3 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                title={t.stopBtn}
+              >
+                <X className="w-4 h-4" />
+                <span>{t.stopBtn}</span>
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="group relative w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 hover:from-violet-500 hover:via-indigo-500 hover:to-cyan-500 text-white font-medium text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-violet-600/25 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 transition-transform group-hover:rotate-90" />
+              <span>{t.uploadBtn}</span>
+            </button>
+          )}
+
+          {backgroundJob && backgroundJob.status === 'indexing' && (
+            <div className="mt-3 p-2.5 rounded-xl bg-white/[0.03] border border-cyan-500/25">
+              <div className="flex items-center justify-between text-[11px] mb-1.5 gap-2">
+                <span className="text-cyan-300 font-medium truncate">{backgroundJob.step}</span>
+                <button
+                  onClick={handleCancelUploadOrIndexing}
+                  className="shrink-0 px-1.5 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 text-[10px] font-semibold flex items-center gap-0.5 transition cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  <span>{t.stopBtn}</span>
+                </button>
+              </div>
+              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-violet-500 to-cyan-400 transition-all duration-300"
+                  style={{ width: `${backgroundJob.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-1.5">
+          <div className="px-2.5 py-1 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {t.libraryTitle}
+            </span>
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.04] text-slate-400">
+              {documents.length}
+            </span>
+          </div>
+
+          {documents.length === 0 ? (
+            <div className="mx-2 mt-4 p-4 rounded-xl border border-dashed border-white/[0.08] text-center">
+              <p className="text-xs text-slate-500">{t.emptyLibrary}</p>
+            </div>
+          ) : (
+            documents.map((doc) => {
+              const isSelected = selectedDoc?.id === doc.id;
+              return (
+                <div
+                  key={doc.id}
+                  onClick={() => selectDocument(doc.id)}
+                  className={`group relative flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all ${
+                    isSelected
+                      ? 'bg-gradient-to-r from-violet-600/15 to-cyan-500/10 border border-violet-500/35 text-white shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]'
+                      : 'hover:bg-white/[0.04] text-slate-300 border border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        isSelected
+                          ? 'bg-violet-500/20 text-cyan-300'
+                          : 'bg-white/[0.04] text-slate-400'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="truncate">
+                      <p className="text-sm font-medium truncate" dir="auto">
+                        {doc.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {doc.total_pages} {t.pages}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={(e) => handleDeleteDocument(doc.id, e)}
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                    title="Delete document"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Main Split-Screen Workspace */}
+      {selectedDoc ? (
+        <main className="relative z-10 flex-1 flex p-3 gap-3 overflow-hidden">
+          {/* Interactive PDF Viewer Card */}
+          <section className="w-1/2 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
+            <div className="h-14 px-4 border-b border-white/[0.07] flex items-center justify-between bg-white/[0.02]">
+              <div className="flex items-center gap-2.5 truncate">
+                <div className="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+                </div>
+                <span className="text-sm font-medium text-slate-200 truncate" dir="auto">
+                  {selectedDoc.title}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 bg-black/40 px-2 py-1 rounded-xl border border-white/[0.07]">
+                <button
+                  onClick={() => jumpToPage(pdfPage - 1)}
+                  disabled={pdfPage <= 1}
+                  className="p-1 rounded-lg hover:bg-white/10 disabled:opacity-30 text-slate-300 transition cursor-pointer"
+                >
+                  {t.dir === 'rtl' ? (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <span className="text-[11px] text-slate-400 px-1">{t.pageLabel}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={selectedDoc.total_pages}
+                  value={pdfPage}
+                  onChange={(e) => jumpToPage(Number(e.target.value))}
+                  className="w-12 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.1] text-center text-xs font-semibold text-cyan-300 focus:outline-none focus:border-violet-500"
+                />
+                <span className="text-[11px] text-slate-500 px-1">/ {selectedDoc.total_pages}</span>
+                <button
+                  onClick={() => jumpToPage(pdfPage + 1)}
+                  disabled={pdfPage >= selectedDoc.total_pages}
+                  className="p-1 rounded-lg hover:bg-white/10 disabled:opacity-30 text-slate-300 transition cursor-pointer"
+                >
+                  {t.dir === 'rtl' ? (
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 bg-[#08090F]">
+              <iframe
+                key={`${selectedDoc.id}-${pdfPage}`}
+                src={`${API_BASE}/files/${selectedDoc.id}.pdf#page=${pdfPage}`}
+                className="w-full h-full border-0"
+                title={selectedDoc.title}
+              />
+            </div>
+          </section>
+
+          {/* AI Research Studio Card */}
+          <section className="w-1/2 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
+            <div className="h-14 px-4 border-b border-white/[0.07] flex items-center justify-between bg-white/[0.02]">
+              <div className="flex items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-white/[0.06]">
+                <button
+                  onClick={() => setActiveTab('chat')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+                    activeTab === 'chat'
+                      ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/25'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>{t.tabChat}</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('summary')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+                    activeTab === 'summary'
+                      ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/25'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{t.tabSummary}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {messages.length > 0 && activeTab === 'chat' && !isStreaming && (
+                  <button
+                    onClick={() => setMessages([])}
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition cursor-pointer"
+                    title={t.clearChatBtn}
+                  >
+                    <Eraser className="w-3 h-3" />
+                    <span>{t.clearChatBtn}</span>
+                  </button>
+                )}
+
+                {backgroundJob?.status === 'indexing' ? (
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-1 rounded-full">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>{backgroundJob.percent}%</span>
+                  </span>
+                ) : (
+                  <span className="hidden xl:inline-flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    HYBRID RRF
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {activeTab === 'summary' ? (
+              <div className="flex-1 overflow-y-auto p-6 bg-dot-grid">
+                <div
+                  dir="auto"
+                  className="leading-relaxed text-sm text-slate-200 bg-[#0E111B]/90 p-6 rounded-2xl border border-white/[0.08] shadow-xl"
+                >
+                  {selectedDoc.summary ? renderRichMarkdown(selectedDoc.summary) : t.noSummary}
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-dot-grid">
+                  {messages.length === 0 && (
+                    <div className="h-full flex flex-col items-center justify-center text-center px-6">
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-violet-500/20 to-cyan-500/20 border border-white/10 flex items-center justify-center mb-4 shadow-lg">
+                        <Compass className="w-7 h-7 text-cyan-300" />
+                      </div>
+                      <h3 className="text-lg font-bold text-white mb-1.5">
+                        {t.emptyChatTitle}
+                      </h3>
+                      <p className="text-xs text-slate-400 max-w-md mb-6 leading-relaxed">
+                        {t.emptyChatDesc}
+                      </p>
+
+                      <div className="w-full max-w-md space-y-2">
+                        {t.suggestedPrompts.map((promptText, pIdx) => (
+                          <button
+                            key={pIdx}
+                            onClick={() => submitQuestion(promptText)}
+                            className="w-full text-start px-4 py-2.5 rounded-xl bg-white/[0.03] hover:bg-violet-500/15 border border-white/[0.08] hover:border-violet-500/40 text-xs text-slate-300 hover:text-white transition-all flex items-center justify-between group cursor-pointer"
+                          >
+                            <span>{promptText}</span>
+                            <Sparkles className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 transition" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {messages.map((msg, idx) => (
+                    <div
+                      key={idx}
+                      className={`animate-message flex flex-col ${
+                        msg.role === 'user' ? 'items-end' : 'items-start'
+                      }`}
+                    >
+                      <div
+                        dir="auto"
+                        className={`relative group max-w-[92%] rounded-2xl px-4 py-3.5 text-sm leading-relaxed ${
+                          msg.role === 'user'
+                            ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-600/20 whitespace-pre-wrap'
+                            : msg.isError
+                            ? 'bg-rose-950/40 border border-rose-500/35 text-rose-200 shadow-lg'
+                            : 'bg-[#111420]/95 border border-white/[0.08] text-slate-200 shadow-lg'
+                        }`}
+                      >
+                        {msg.text ? (
+                          <>
+                            {msg.role === 'model' ? renderRichMarkdown(msg.text) : msg.text}
+                            {msg.role === 'model' && !isStreaming && (
+                              <div className="mt-3 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-3">
+                                <span className="text-[10px] font-mono text-slate-500">
+                                  {msg.modelUsed || ''}
+                                  {msg.responseTime ? ` • ${msg.responseTime}` : ''}
+                                </span>
+                                <div className="flex items-center gap-3">
+                                  <button
+                                    onClick={() => handleRetryMessage(idx)}
+                                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-violet-300 transition cursor-pointer"
+                                    title={t.retryBtn}
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>{t.retryBtn}</span>
+                                  </button>
+                                  <button
+                                    onClick={() => handleCopyText(msg.text, idx)}
+                                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-cyan-300 transition cursor-pointer"
+                                    title={t.copyTooltip}
+                                  >
+                                    {copiedIndex === idx ? (
+                                      <>
+                                        <Check className="w-3 h-3 text-emerald-400" />
+                                        <span className="text-emerald-400">Copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3" />
+                                        <span>Copy</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center gap-2.5 text-cyan-300 text-xs font-medium">
+                            <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+                            <span>{t.searchingState}</span>
+                            <span className="font-mono text-[11px] text-slate-400">
+                              ({elapsedSeconds.toFixed(1)}s)
+                            </span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Retrieved Hybrid Vector Citations */}
+                      {msg.role === 'model' && msg.sources && msg.sources.length > 0 && (
+                        <div className="mt-2 max-w-[92%] flex flex-wrap gap-1.5">
+                          {msg.sources.slice(0, 4).map((src, sIdx) => (
+                            <button
+                              key={sIdx}
+                              onClick={() => jumpToPage(src.page_number)}
+                              className="text-[11px] px-2.5 py-1 rounded-lg bg-[#111420] hover:bg-violet-500/20 border border-white/[0.08] hover:border-violet-500/40 text-slate-400 hover:text-white flex items-center gap-1.5 transition cursor-pointer"
+                              title={src.snippet}
+                            >
+                              <BookOpen className="w-3 h-3 text-cyan-400" />
+                              <span>
+                                {t.sourceRef} {src.page_number}
+                              </span>
+                              <span className="text-slate-600">•</span>
+                              <span className="text-emerald-400 font-mono text-[10px]">
+                                {src.score.toFixed(3)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Dynamic Follow-up Suggestion Chips */}
+                      {msg.role === 'model' &&
+                        !isStreaming &&
+                        idx === messages.length - 1 &&
+                        msg.followups &&
+                        msg.followups.length > 0 && (
+                          <div className="mt-3 max-w-[92%] space-y-1.5">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                              {t.followUpLabel}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {msg.followups.map((fq, fIdx) => (
+                                <button
+                                  key={fIdx}
+                                  onClick={() => submitQuestion(fq)}
+                                  className="text-start text-xs px-3 py-1.5 rounded-xl bg-violet-500/10 hover:bg-violet-500/25 border border-violet-500/25 hover:border-violet-400/50 text-violet-200 hover:text-white transition cursor-pointer"
+                                >
+                                  {fq}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                    </div>
+                  ))}
+                  <div ref={chatEndRef} />
+                </div>
+
+                {/* Quick Action Chips + Floating Input Dock */}
+                <div className="px-4 pb-4 pt-2 bg-gradient-to-t from-[#0B0D15] via-[#0B0D15]/95 to-transparent space-y-2">
+                  {!isStreaming && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      {t.quickActions.map((qa, qIdx) => {
+                        const icons = [ListChecks, Lightbulb, Code2, HelpCircle];
+                        const IconComp = icons[qIdx % icons.length];
+                        return (
+                          <button
+                            key={qIdx}
+                            type="button"
+                            onClick={() => submitQuestion(qa.prompt)}
+                            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-violet-500/15 border border-white/[0.07] hover:border-violet-500/35 text-[11px] text-slate-300 hover:text-white transition cursor-pointer"
+                          >
+                            <IconComp className="w-3 h-3 text-cyan-400" />
+                            <span>{qa.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={handleFormSubmit}
+                    className="flex items-center gap-2 p-1.5 rounded-2xl bg-[#111420] border border-white/[0.1] focus-within:border-violet-500/60 focus-within:shadow-[0_0_20px_rgba(139,92,246,0.15)] transition-all"
+                  >
+                    <input
+                      type="text"
+                      dir="auto"
+                      value={inputQuestion}
+                      onChange={(e) => setInputQuestion(e.target.value)}
+                      placeholder={t.inputPlaceholder}
+                      className="flex-1 px-3.5 py-2 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    {isStreaming ? (
+                      <button
+                        type="button"
+                        onClick={handleStopStreaming}
+                        className="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                        title={t.stopBtn}
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <span>{t.stopBtn}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        disabled={!inputQuestion.trim()}
+                        className="p-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 disabled:opacity-40 text-white flex items-center justify-center transition-all shadow-md cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    )}
+                  </form>
+                </div>
+              </>
+            )}
+          </section>
+        </main>
+      ) : (
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-8 bg-dot-grid overflow-y-auto">
+          <div className="max-w-2xl w-full text-center">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-500/10 border border-violet-500/25 text-violet-300 text-[11px] font-bold tracking-wider mb-6">
+              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+              <span>{t.badge}</span>
+            </div>
+
+            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white mb-4 leading-tight">
+              {t.welcomeTitle}{' '}
+              <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">
+                {t.welcomeHighlight}
+              </span>
+            </h2>
+
+            <p className="text-slate-400 text-sm sm:text-base max-w-xl mx-auto mb-8 leading-relaxed">
+              {t.welcomeDesc}
+            </p>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => !isUploading && fileInputRef.current?.click()}
+              className={`group relative mx-auto max-w-lg p-10 rounded-3xl border-2 border-dashed transition-all cursor-pointer backdrop-blur-xl ${
+                isDragging
+                  ? 'border-cyan-400 bg-cyan-500/10 scale-[1.02]'
+                  : 'border-white/[0.12] hover:border-violet-500/60 bg-white/[0.02] hover:bg-white/[0.04]'
+              }`}
+            >
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-violet-600/20 to-cyan-500/20 border border-white/10 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform shadow-xl">
+                {isUploading ? (
+                  <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
+                ) : (
+                  <UploadCloud className="w-8 h-8 text-violet-300 group-hover:text-cyan-300 transition" />
+                )}
+              </div>
+
+              <p className="text-base font-semibold text-white mb-1.5">
+                {isUploading ? t.uploadingBtn : t.dropzoneTitle}
+              </p>
+              <p className="text-xs text-slate-400">{t.dropzoneSub}</p>
+
+              {isUploading && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCancelUploadOrIndexing();
+                  }}
+                  className="mt-5 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-300 text-xs font-semibold transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{t.stopBtn}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
+              {t.features.map((feat, fIdx) => (
+                <span
+                  key={fIdx}
+                  className="px-3.5 py-1.5 rounded-full bg-white/[0.03] border border-white/[0.07] text-xs text-slate-300"
+                >
+                  {feat}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
