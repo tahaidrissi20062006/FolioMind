@@ -6,3 +6,4 @@ pymupdf==1.25.3
 python-dotenv==1.0.1
 python-multipart==0.0.20
 pydantic-settings==2.7.1
+python-docx

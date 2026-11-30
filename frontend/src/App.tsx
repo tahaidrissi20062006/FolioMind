@@ -126,7 +126,7 @@ const TRANSLATIONS: Record<
       'Upload PDF books, research papers, or encyclopedias up to thousands of pages. FolioMind opens them in seconds and grounds every answer with one-click page citations.',
     dropzoneTitle: 'Drop your PDF here, or click to browse',
     dropzoneSub: 'Instant loading for 30 to 5,000+ page PDFs in English, French & Arabic',
-    features: ['Instant Sub-2s Opening', 'Cross-Book Vault RAG', 'Exact Phrase & Quiz Studio'],
+    features: ['Instant Sub-2s Opening', 'Cross-Book Vault RAG', 'Word / PDF & Quiz Studio'],
     jumpTooltip: 'Jump to page',
     copyTooltip: 'Copy response',
   },
@@ -176,7 +176,7 @@ const TRANSLATIONS: Record<
       'Importez des livres ou encyclopédies PDF jusqu’à 5 000 pages. FolioMind les ouvre en quelques secondes avec des citations interactives.',
     dropzoneTitle: 'Glissez votre PDF ici, ou cliquez pour parcourir',
     dropzoneSub: 'Ouverture instantanée (30 à 5 000+ pages) en Français, Anglais et Arabe',
-    features: ['Ouverture Instantanée', 'Recherche Multi-Livres', 'Quiz & Recherche Exacte'],
+    features: ['Ouverture Instantanée', 'Recherche Multi-Livres', 'Export Word / PDF & Quiz'],
     jumpTooltip: 'Aller à la page',
     copyTooltip: 'Copier la réponse',
   },
@@ -226,7 +226,7 @@ const TRANSLATIONS: Record<
       'ارفع الكتب والأبحاث حتى 5000 صفحة بصيغة PDF؛ يفتحها FolioMind في ثوانٍ معدودة ويُوثّق كل إجابة بزر ينقلك للصفحة فوراً.',
     dropzoneTitle: 'اسحب ملف PDF وأفلته هنا، أو انقر للاختيار',
     dropzoneSub: 'فتح فوري للملفات من 30 إلى 5000+ صفحة بالعربية والفرنسية والإنجليزية',
-    features: ['فتح فوري في ثوانٍ', 'بحث شامل وحرفي سريع', 'اختبارات وبطاقات تفاعلية'],
+    features: ['فتح فوري في ثوانٍ', 'بحث شامل وحرفي سريع', 'تصدير Word و PDF واختبارات'],
     jumpTooltip: 'الانتقال إلى الصفحة',
     copyTooltip: 'نسخ الإجابة',
   },
@@ -754,18 +754,47 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleExportChat = () => {
-    if (!selectedDoc || messages.length === 0) return;
-    const header = `# ${selectedDoc.title}\n\n---\n\n`;
-    const body = messages
+  const exportAsDocx = async (title: string, content: string, filename: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/export/docx`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, content, filename }),
+      });
+      if (!res.ok) {
+        throw new Error('DOCX export failed');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename.endsWith('.docx') ? filename : `${filename}.docx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('DOCX export error:', err);
+      alert(lang === 'ar' ? 'تعذّر تصدير ملف Word.' : 'Failed to export Word (.docx) file.');
+    }
+  };
+
+  const buildFullChatMarkdown = () => {
+    if (!selectedDoc) return '';
+    return messages
       .map((m) =>
         m.role === 'user'
           ? `### 👤 السؤال / Question\n${m.text}`
           : `### 🤖 FolioMind AI\n${m.text}`
       )
       .join('\n\n---\n\n');
+  };
+
+  const handleExportChat = () => {
+    if (!selectedDoc || messages.length === 0) return;
+    const header = `# ${selectedDoc.title}\n\n---\n\n`;
     const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
-    downloadMarkdownFile(`${cleanName}-chat.md`, header + body);
+    downloadMarkdownFile(`${cleanName}-chat.md`, header + buildFullChatMarkdown());
   };
 
   const exportAsPdf = (title: string, markdownContent: string) => {
@@ -1419,7 +1448,7 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 {messages.length > 0 && activeTab === 'chat' && !isStreaming && (
                   <>
                     <button
@@ -1428,19 +1457,25 @@ export default function App() {
                       title="Export conversation (.md)"
                     >
                       <Download className="w-3 h-3" />
-                      <span className="hidden xl:inline">{lang === 'ar' ? 'تصدير' : 'Export'}</span>
+                      <span>.md</span>
                     </button>
                     <button
                       onClick={() => {
-                        const content = messages
-                          .map((m) =>
-                            m.role === 'user'
-                              ? `### السؤال\n${m.text}`
-                              : `### FolioMind AI\n${m.text}`
-                          )
-                          .join('\n\n---\n\n');
-                        exportAsPdf(selectedDoc.title, content);
+                        const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
+                        exportAsDocx(
+                          selectedDoc.title,
+                          buildFullChatMarkdown(),
+                          `${cleanName}-chat.docx`
+                        );
                       }}
+                      className="inline-flex items-center gap-1 text-[11px] text-sky-300 hover:text-white px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 transition cursor-pointer"
+                      title="Export conversation as Word (.docx)"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>Word</span>
+                    </button>
+                    <button
+                      onClick={() => exportAsPdf(selectedDoc.title, buildFullChatMarkdown())}
                       className="inline-flex items-center gap-1 text-[11px] text-violet-300 hover:text-white px-2 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 transition cursor-pointer"
                       title="Export conversation as PDF"
                     >
@@ -1682,6 +1717,20 @@ export default function App() {
                         >
                           <Download className="w-3 h-3" />
                           <span>.md</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
+                            exportAsDocx(
+                              `${selectedDoc.title} - Study Kit`,
+                              buildStudyKitMarkdown(),
+                              `${cleanName}-study-kit.docx`
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 transition cursor-pointer"
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>Word</span>
                         </button>
                         <button
                           onClick={() =>
@@ -2036,7 +2085,21 @@ export default function App() {
                           className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 hover:text-white transition cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>{lang === 'ar' ? 'تحميل الملخص (.md)' : 'Download Brief (.md)'}</span>
+                          <span>.md</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
+                            exportAsDocx(
+                              `${selectedDoc.title} - Executive Brief`,
+                              selectedDoc.summary || '',
+                              `${cleanName}-summary.docx`
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 hover:text-white transition cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Word</span>
                         </button>
                         <button
                           onClick={() => exportAsPdf(`${selectedDoc.title} - Summary`, selectedDoc.summary || '')}
@@ -2102,12 +2165,12 @@ export default function App() {
                           <>
                             {msg.role === 'model' ? renderRichMarkdown(msg.text) : msg.text}
                             {msg.role === 'model' && !isStreaming && (
-                              <div className="mt-3 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-3">
+                              <div className="mt-3 pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-[10px] font-mono text-slate-500">
                                   {msg.modelUsed || ''}
                                   {msg.responseTime ? ` • ${msg.responseTime}` : ''}
                                 </span>
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-2.5">
                                   <button
                                     onClick={() => handleRetryMessage(idx)}
                                     className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-violet-300 transition cursor-pointer"
@@ -2142,7 +2205,22 @@ export default function App() {
                                     title="Download response (.md)"
                                   >
                                     <Download className="w-3 h-3" />
-                                    <span>{lang === 'ar' ? 'تحميل' : 'Download'}</span>
+                                    <span>.md</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      const cleanName = (selectedDoc?.title || 'FolioMind').replace(/\.pdf$/i, '');
+                                      exportAsDocx(
+                                        selectedDoc?.title || 'FolioMind',
+                                        msg.text,
+                                        `${cleanName}-note-${idx + 1}.docx`
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-sky-300 transition cursor-pointer"
+                                    title="Export response as Word (.docx)"
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                    <span>Word</span>
                                   </button>
                                   <button
                                     onClick={() => exportAsPdf(selectedDoc?.title || 'FolioMind', msg.text)}

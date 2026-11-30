@@ -5,6 +5,9 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from app.core.database import get_db_connection
+import re
+from urllib.parse import quote
+
 from app.services.ingestion import (
     ingest_pdf_fast,
     get_job_status,
@@ -18,7 +21,9 @@ from app.services.rag_service import (
     generate_document_summary,
     generate_study_kit,
     search_exact_phrases,
+    generate_docx_bytes,
 )
+
 
 router = APIRouter()
 
@@ -30,6 +35,39 @@ class ChatRequest(BaseModel):
     language: str = "auto"
     truncate_from_count: int | None = None
     scope: str = "single"  # "single" or "all"
+
+class DocxExportRequest(BaseModel):
+    title: str
+    content: str
+    filename: str = "FolioMind_Export.docx"
+
+
+@router.post("/export/docx")
+def export_word_document(req: DocxExportRequest):
+    try:
+        docx_bytes = generate_docx_bytes(req.title, req.content)
+        safe_ascii = (
+            re.sub(r"[^A-Za-z0-9_.-]+", "_", req.filename).strip("_")
+            or "FolioMind_Export.docx"
+        )
+        if not safe_ascii.lower().endswith(".docx"):
+            safe_ascii += ".docx"
+        raw_utf8 = (
+            req.filename
+            if req.filename.lower().endswith(".docx")
+            else f"{req.filename}.docx"
+        )
+        utf8_encoded = quote(raw_utf8)
+
+        return StreamingResponse(
+            iter([docx_bytes]),
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={
+                "Content-Disposition": f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_encoded}"
+            },
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 class SummaryRequest(BaseModel):
