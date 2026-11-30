@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bot,
+  Check,
   Code2,
   Compass,
   FileText,
@@ -8,11 +9,20 @@ import {
   Library,
   Lightbulb,
   ListChecks,
+  MessageSquarePlus,
+  Pencil,
   Send,
   Sparkles,
   Square,
+  X,
 } from 'lucide-react';
-import type { ChatMessage, DocumentItem, LangCode, SearchScope } from '../../types';
+import type {
+  ChatMessage,
+  ChatSessionItem,
+  DocumentItem,
+  LangCode,
+  SearchScope,
+} from '../../types';
 import type { TranslationSchema } from '../../i18n/translations';
 import { MessageBubble } from './MessageBubble';
 
@@ -20,6 +30,12 @@ interface ChatTabProps {
   t: TranslationSchema;
   lang: LangCode;
   selectedDoc: DocumentItem | null;
+  sessions: ChatSessionItem[];
+  activeSessionId: string | null;
+  onSelectSession: (sessionId: string) => void;
+  onCreateSession: () => void;
+  onRenameSession: (sessionId: string, newTitle: string) => Promise<void>;
+  onDeleteSession: (sessionId: string) => Promise<void>;
   searchScope: SearchScope;
   setSearchScope: (scope: SearchScope) => void;
   messages: ChatMessage[];
@@ -42,6 +58,12 @@ export function ChatTab({
   t,
   lang,
   selectedDoc,
+  sessions,
+  activeSessionId,
+  onSelectSession,
+  onCreateSession,
+  onRenameSession,
+  onDeleteSession,
   searchScope,
   setSearchScope,
   messages,
@@ -59,13 +81,117 @@ export function ChatTab({
   onJumpToPage,
   onJumpToDocumentAndPage,
 }: ChatTabProps) {
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editTitleValue, setEditTitleValue] = useState('');
+
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSubmitQuestion(inputQuestion);
   };
 
+  const startEditing = (sess: ChatSessionItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingSessionId(sess.id);
+    setEditTitleValue(sess.title);
+  };
+
+  const commitRename = async (sessId: string) => {
+    if (editTitleValue.trim()) {
+      await onRenameSession(sessId, editTitleValue.trim());
+    }
+    setEditingSessionId(null);
+  };
+
   return (
     <>
+      {/* Multi-Session Switcher Strip */}
+      <div className="px-3.5 py-2 border-b border-white/[0.06] bg-black/25 flex items-center gap-1.5 overflow-x-auto shrink-0">
+        {sessions.map((sess) => {
+          const isActive = sess.id === activeSessionId;
+          const isEditing = editingSessionId === sess.id;
+
+          return (
+            <div
+              key={sess.id}
+              onClick={() => !isStreaming && !isEditing && onSelectSession(sess.id)}
+              className={`group/s inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition shrink-0 cursor-pointer ${
+                isActive
+                  ? 'bg-violet-500/20 border-violet-400/50 text-white'
+                  : 'bg-white/[0.03] border-white/[0.07] text-slate-400 hover:text-white hover:bg-white/[0.06]'
+              }`}
+            >
+              {isEditing ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitRename(sess.id);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    dir="auto"
+                    value={editTitleValue}
+                    onChange={(e) => setEditTitleValue(e.target.value)}
+                    onBlur={() => commitRename(sess.id)}
+                    className="w-28 bg-black/60 border border-cyan-400 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" />
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <span className="truncate max-w-[140px]" dir="auto">
+                    {sess.title}
+                  </span>
+                  {isActive && !isStreaming && (
+                    <button
+                      type="button"
+                      onClick={(e) => startEditing(sess, e)}
+                      title={t.renameSessionTooltip}
+                      className="opacity-60 hover:opacity-100 text-cyan-300 transition cursor-pointer"
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                  {sessions.length > 1 && !isStreaming && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm(t.deleteSessionConfirm)) {
+                          onDeleteSession(sess.id);
+                        }
+                      }}
+                      className="opacity-0 group-hover/s:opacity-100 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          disabled={isStreaming}
+          onClick={onCreateSession}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-40 border border-cyan-500/30 text-cyan-300 hover:text-white text-xs font-semibold transition shrink-0 cursor-pointer"
+        >
+          <MessageSquarePlus className="w-3.5 h-3.5" />
+          <span>{t.newChatSessionBtn}</span>
+        </button>
+      </div>
+
+      {/* Messages Feed */}
       <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 bg-dot-grid">
         {messages.length === 0 && (
           <div className="h-full flex flex-col items-center justify-center text-center px-6">
@@ -131,6 +257,7 @@ export function ChatTab({
         <div ref={chatEndRef} />
       </div>
 
+      {/* Bottom Scope Bar & Prompt Box */}
       <div className="px-4 pb-4 pt-2 bg-gradient-to-t from-[#0B0D15] via-[#0B0D15]/95 to-transparent space-y-2">
         {!isStreaming && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">

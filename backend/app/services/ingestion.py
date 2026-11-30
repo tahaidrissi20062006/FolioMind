@@ -1,19 +1,17 @@
 import os
 import re
 import time
-import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import fitz  # PyMuPDF
-from google import genai
 from google.genai import types
 from app.core.config import settings
 from app.core.database import get_db_connection
-from app.services.rag_service import get_candidate_models
-
-client = genai.Client(
-    api_key=settings.GEMINI_API_KEY,
-    http_options=types.HttpOptions(api_version="v1beta"),
+from app.services.gemini_client import client, get_candidate_models
+from app.services.storage_service import (
+    delete_pdf_from_storage,
+    resolve_pdf_local_path,
+    save_pdf_to_storage,
 )
 
 LANGUAGE_NAMES = {
@@ -28,17 +26,12 @@ JOBS_LOCK = threading.Lock()
 
 
 def get_document_pdf_path(document_id: str, user_id: str | None = None) -> str | None:
-    """Resolve user-scoped PDF storage path with fallback to legacy flat storage."""
+    """Resolve user-scoped PDF storage path with Supabase cloud fallback and legacy flat fallback."""
     if user_id:
-        scoped_path = os.path.join(settings.UPLOAD_DIR, str(user_id), f"{document_id}.pdf")
-        if os.path.exists(scoped_path):
-            return scoped_path
+        return resolve_pdf_local_path(str(user_id), document_id)
 
     legacy_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
-    if os.path.exists(legacy_path):
-        return legacy_path
-
-    return None
+    return legacy_path if os.path.exists(legacy_path) else None
 
 
 def sanitize_text(text: str) -> str:
@@ -115,7 +108,7 @@ def update_job_status(document_id: str, status: str, percent: int, step: str) ->
 
 
 def cleanup_cancelled_document(document_id: str, user_id: str | None = None) -> None:
-    """Remove partially or fully indexed document owned by user_id from DB and storage."""
+    """Remove partially or fully indexed document owned by user_id from DB and cloud/local storage."""
     resolved_user_id = user_id
     try:
         with get_db_connection() as conn:
@@ -138,16 +131,13 @@ def cleanup_cancelled_document(document_id: str, user_id: str | None = None) -> 
     except Exception:
         pass
 
-    candidate_paths = [os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")]
     if resolved_user_id:
-        candidate_paths.insert(
-            0, os.path.join(settings.UPLOAD_DIR, str(resolved_user_id), f"{document_id}.pdf")
-        )
-
-    for pdf_path in candidate_paths:
-        if os.path.exists(pdf_path):
+        delete_pdf_from_storage(str(resolved_user_id), document_id)
+    else:
+        legacy_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+        if os.path.exists(legacy_path):
             try:
-                os.remove(pdf_path)
+                os.remove(legacy_path)
             except Exception:
                 pass
 
@@ -485,7 +475,7 @@ def ingest_pdf_fast(
     user_id: str,
     language: str = "auto",
 ) -> dict:
-    """User-isolated ingestion supporting native text PDFs and scanned PDFs via Vision OCR."""
+    """User-isolated ingestion with Supabase cloud persistence + local cache."""
     doc = fitz.open(temp_file_path)
     total_pages = len(doc)
 
@@ -505,35 +495,39 @@ def ingest_pdf_fast(
         else "Executive summary is being synthesized in the background while you explore the document..."
     )
 
-    with get_db_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO documents (user_id, title, total_pages, summary)
-                VALUES (%s::uuid, %s, %s, %s)
-                RETURNING id, title, total_pages, summary, created_at;
-                """,
-                (user_id, original_title, total_pages, placeholder_summary),
-            )
-            doc_record = cur.fetchone()
-            document_id = str(doc_record["id"])
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO documents (user_id, title, total_pages, summary)
+                    VALUES (%s::uuid, %s, %s, %s)
+                    RETURNING id, title, total_pages, summary, created_at;
+                    """,
+                    (user_id, original_title, total_pages, placeholder_summary),
+                )
+                doc_record = cur.fetchone()
+                document_id = str(doc_record["id"])
 
-            user_upload_dir = os.path.join(settings.UPLOAD_DIR, str(user_id))
-            os.makedirs(user_upload_dir, exist_ok=True)
-            final_pdf_path = os.path.join(user_upload_dir, f"{document_id}.pdf")
-            shutil.move(temp_file_path, final_pdf_path)
+                final_pdf_path = save_pdf_to_storage(temp_file_path, user_id, document_id)
 
-            if not is_scanned_pdf:
-                with cur.copy(
-                    "COPY document_chunks (document_id, page_number, content) FROM STDIN"
-                ) as copy:
-                    for chunk in all_chunks:
-                        copy.write_row((
-                            doc_record["id"],
-                            chunk["page_number"],
-                            chunk["content"],
-                        ))
-        conn.commit()
+                if not is_scanned_pdf:
+                    with cur.copy(
+                        "COPY document_chunks (document_id, page_number, content) FROM STDIN"
+                    ) as copy:
+                        for chunk in all_chunks:
+                            copy.write_row((
+                                doc_record["id"],
+                                chunk["page_number"],
+                                chunk["content"],
+                            ))
+            conn.commit()
+    finally:
+        if os.path.exists(temp_file_path):
+            try:
+                os.remove(temp_file_path)
+            except OSError:
+                pass
 
     if is_scanned_pdf:
         update_job_status(

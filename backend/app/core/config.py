@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
 
+    # Supabase Cloud Storage (Optional: falls back to local disk if empty)
+    SUPABASE_URL: str = ""
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "foliomind-pdfs"
+
     # Production & Limits
     CORS_ORIGINS: str = "*"
     MAX_UPLOAD_MB: int = 100

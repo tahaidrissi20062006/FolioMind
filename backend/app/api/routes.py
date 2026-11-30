@@ -26,8 +26,25 @@ from app.services.rag_service import (
     search_exact_phrases,
     stream_rag_answer,
 )
+from app.services.url_ingestion import ensure_document_source_columns, ingest_url_fast
+from app.services.workspace_org import (
+    assign_document_folder,
+    clear_session_messages,
+    create_folder,
+    create_session,
+    delete_folder,
+    delete_session,
+    ensure_workspace_org_schema,
+    get_session_messages,
+    list_folders,
+    list_or_init_sessions,
+    rename_session,
+    update_folder,
+)
 
 router = APIRouter()
+ensure_document_source_columns()
+ensure_workspace_org_schema()
 
 
 def _assert_document_owner(document_id: str, user_id: str) -> dict:
@@ -35,7 +52,7 @@ def _assert_document_owner(document_id: str, user_id: str) -> dict:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, title, total_pages, summary, created_at
+                SELECT id, folder_id, title, total_pages, summary, source_type, source_url, created_at
                 FROM documents
                 WHERE id = %s::uuid AND user_id = %s::uuid;
                 """,
@@ -47,13 +64,167 @@ def _assert_document_owner(document_id: str, user_id: str) -> dict:
     return doc
 
 
+# ==================== FOLDERS ENDPOINTS ====================
+
+class FolderCreateRequest(BaseModel):
+    name: str
+    color: str = "violet"
+
+
+class FolderUpdateRequest(BaseModel):
+    name: str | None = None
+    color: str | None = None
+
+
+class AssignFolderRequest(BaseModel):
+    folder_id: str | None = None
+
+
+@router.get("/folders")
+def get_user_folders(current_user: dict = Depends(get_current_user)):
+    return list_folders(current_user["id"])
+
+
+@router.post("/folders")
+def create_user_folder(
+    req: FolderCreateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        return create_folder(current_user["id"], req.name, req.color)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@router.patch("/folders/{folder_id}")
+def update_user_folder(
+    folder_id: str,
+    req: FolderUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        return update_folder(current_user["id"], folder_id, req.name, req.color)
+    except LookupError as le:
+        raise HTTPException(status_code=404, detail=str(le))
+
+
+@router.delete("/folders/{folder_id}")
+def delete_user_folder(
+    folder_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    delete_folder(current_user["id"], folder_id)
+    return {"status": "deleted"}
+
+
+@router.patch("/documents/{document_id}/folder")
+def move_document_to_folder(
+    document_id: str,
+    req: AssignFolderRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        assign_document_folder(current_user["id"], document_id, req.folder_id)
+        return {"status": "updated", "folder_id": req.folder_id}
+    except LookupError as le:
+        raise HTTPException(status_code=404, detail=str(le))
+
+
+# ==================== MULTI-SESSION CHATS ENDPOINTS ====================
+
+class SessionCreateRequest(BaseModel):
+    title: str | None = None
+
+
+class SessionRenameRequest(BaseModel):
+    title: str
+
+
+@router.get("/documents/{document_id}/sessions")
+def get_document_sessions(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    return list_or_init_sessions(current_user["id"], document_id)
+
+
+@router.post("/documents/{document_id}/sessions")
+def create_document_session(
+    document_id: str,
+    req: SessionCreateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    return create_session(current_user["id"], document_id, req.title)
+
+
+@router.get("/general/sessions")
+def get_general_sessions(current_user: dict = Depends(get_current_user)):
+    return list_or_init_sessions(current_user["id"], None)
+
+
+@router.post("/general/sessions")
+def create_general_session(
+    req: SessionCreateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    return create_session(current_user["id"], None, req.title)
+
+
+@router.patch("/sessions/{session_id}")
+def rename_chat_session(
+    session_id: str,
+    req: SessionRenameRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        return rename_session(current_user["id"], session_id, req.title)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except LookupError as le:
+        raise HTTPException(status_code=404, detail=str(le))
+
+
+@router.delete("/sessions/{session_id}")
+def delete_chat_session(
+    session_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    delete_session(current_user["id"], session_id)
+    return {"status": "deleted"}
+
+
+@router.get("/sessions/{session_id}/messages")
+def list_session_messages(
+    session_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        return get_session_messages(current_user["id"], session_id)
+    except LookupError as le:
+        raise HTTPException(status_code=404, detail=str(le))
+
+
+@router.delete("/sessions/{session_id}/messages")
+def wipe_session_messages(
+    session_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    clear_session_messages(current_user["id"], session_id)
+    return {"status": "cleared"}
+
+
+# ==================== CORE RAG, DOCUMENTS & EXPORT ====================
+
 class ChatRequest(BaseModel):
     document_id: str | None = None
+    session_id: str | None = None
     question: str
     history: list[dict] | None = None
     language: str = "en"
     truncate_from_count: int | None = None
-    scope: str = "single"  # "single", "all", or "general"
+    scope: str = "single"
 
 
 class DocxExportRequest(BaseModel):
@@ -97,6 +268,28 @@ class SummaryRequest(BaseModel):
     language: str = "auto"
 
 
+class UrlIngestRequest(BaseModel):
+    url: str
+    language: str = "auto"
+
+
+@router.post("/documents/ingest-url")
+@limiter.limit("12/minute")
+def ingest_web_url(
+    request: Request,
+    req: UrlIngestRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        res = ingest_url_fast(req.url, current_user["id"], req.language)
+        res.setdefault("folder_id", None)
+        return res
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to index URL: {str(e)}")
+
+
 @router.post("/documents/upload")
 @limiter.limit("12/minute")
 def upload_document(
@@ -123,7 +316,11 @@ def upload_document(
                 detail=f"File exceeds maximum allowed size ({settings.MAX_UPLOAD_MB} MB).",
             )
 
-        return ingest_pdf_fast(temp_path, file.filename, current_user["id"], language)
+        res = ingest_pdf_fast(temp_path, file.filename, current_user["id"], language)
+        res.setdefault("source_type", "pdf")
+        res.setdefault("source_url", None)
+        res.setdefault("folder_id", None)
+        return res
     except HTTPException:
         raise
     except Exception as e:
@@ -147,6 +344,46 @@ def get_protected_document_file(
         media_type="application/pdf",
         filename=doc["title"] if doc["title"].lower().endswith(".pdf") else f"{doc['title']}.pdf",
     )
+
+
+@router.get("/documents/{document_id}/content")
+def get_document_structured_content(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return reconstructed page-by-page text for web articles or text-mode viewing."""
+    doc = _assert_document_owner(document_id, current_user["id"])
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT page_number, content
+                FROM document_chunks
+                WHERE document_id = %s::uuid
+                ORDER BY page_number ASC, id ASC;
+                """,
+                (document_id,),
+            )
+            rows = cur.fetchall()
+
+    pages_map: dict[int, list[str]] = {}
+    for r in rows:
+        p = r["page_number"]
+        pages_map.setdefault(p, []).append(r["content"])
+
+    pages = [
+        {"page_number": p, "content": "\n\n".join(parts)}
+        for p, parts in sorted(pages_map.items())
+    ]
+
+    return {
+        "id": str(doc["id"]),
+        "title": doc["title"],
+        "total_pages": doc["total_pages"],
+        "source_type": doc.get("source_type") or "pdf",
+        "source_url": doc.get("source_url"),
+        "pages": pages,
+    }
 
 
 @router.get("/documents/{document_id}/status")
@@ -175,7 +412,7 @@ def list_documents(current_user: dict = Depends(get_current_user)):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, title, total_pages, created_at
+                SELECT id, folder_id, title, total_pages, source_type, source_url, created_at
                 FROM documents
                 WHERE user_id = %s::uuid
                 ORDER BY created_at DESC;
@@ -185,6 +422,8 @@ def list_documents(current_user: dict = Depends(get_current_user)):
             docs = cur.fetchall()
             for d in docs:
                 d["id"] = str(d["id"])
+                d["folder_id"] = str(d["folder_id"]) if d.get("folder_id") else None
+                d["source_type"] = d.get("source_type") or "pdf"
                 d["created_at"] = d["created_at"].isoformat()
             return docs
 
@@ -196,6 +435,8 @@ def get_document(
 ):
     doc = _assert_document_owner(document_id, current_user["id"])
     doc["id"] = str(doc["id"])
+    doc["folder_id"] = str(doc["folder_id"]) if doc.get("folder_id") else None
+    doc["source_type"] = doc.get("source_type") or "pdf"
     doc["created_at"] = doc["created_at"].isoformat()
     doc["job"] = get_job_status(document_id)
     return doc
@@ -326,6 +567,7 @@ def chat_stream(
             req.language,
             req.truncate_from_count,
             req.scope,
+            req.session_id,
         ),
         media_type="text/event-stream",
     )

@@ -9,6 +9,23 @@ export interface User {
   created_at: string;
 }
 
+export interface FolderItem {
+  id: string;
+  name: string;
+  color: string;
+  document_count: number;
+  created_at: string;
+}
+
+export interface ChatSessionItem {
+  id: string;
+  document_id: string | null;
+  title: string;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface JobStatus {
   status: 'indexing' | 'ready' | 'cancelled' | 'error';
   percent: number;
@@ -17,11 +34,19 @@ export interface JobStatus {
 
 export interface DocumentItem {
   id: string;
+  folder_id?: string | null;
   title: string;
   total_pages: number;
   summary?: string;
+  source_type?: 'pdf' | 'url';
+  source_url?: string | null;
   created_at: string;
   job?: JobStatus;
+}
+
+export interface ArticlePageItem {
+  page_number: number;
+  content: string;
 }
 
 export interface SourceCitation {

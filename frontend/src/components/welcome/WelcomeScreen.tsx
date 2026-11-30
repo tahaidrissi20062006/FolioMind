@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { Bot, Loader2, Sparkles, UploadCloud, X } from 'lucide-react';
+import { Bot, Link2, Loader2, Sparkles, UploadCloud, X } from 'lucide-react';
 import type { TranslationSchema } from '../../i18n/translations';
 
 interface WelcomeScreenProps {
   t: TranslationSchema;
   isUploading: boolean;
+  isIngestingUrl: boolean;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onUploadFile: (file: File) => void;
+  onIngestUrl: (url: string) => Promise<boolean>;
   onCancelUpload: () => void;
   onOpenStandaloneGeneralAI: () => void;
 }
@@ -14,18 +16,28 @@ interface WelcomeScreenProps {
 export function WelcomeScreen({
   t,
   isUploading,
+  isIngestingUrl,
   fileInputRef,
   onUploadFile,
+  onIngestUrl,
   onCancelUpload,
   onOpenStandaloneGeneralAI,
 }: WelcomeScreenProps) {
   const [isDragging, setIsDragging] = useState(false);
+  const [urlValue, setUrlValue] = useState('');
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (file) onUploadFile(file);
+  };
+
+  const handleUrlSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!urlValue.trim() || isIngestingUrl) return;
+    const ok = await onIngestUrl(urlValue.trim());
+    if (ok) setUrlValue('');
   };
 
   return (
@@ -55,7 +67,7 @@ export function WelcomeScreen({
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
           onClick={() => !isUploading && fileInputRef.current?.click()}
-          className={`group relative mx-auto max-w-lg p-10 rounded-3xl border-2 border-dashed transition-all cursor-pointer backdrop-blur-xl ${
+          className={`group relative mx-auto max-w-lg p-9 rounded-3xl border-2 border-dashed transition-all cursor-pointer backdrop-blur-xl ${
             isDragging
               ? 'border-cyan-400 bg-cyan-500/10 scale-[1.02]'
               : 'border-white/[0.12] hover:border-violet-500/60 bg-white/[0.02] hover:bg-white/[0.04]'
@@ -88,6 +100,40 @@ export function WelcomeScreen({
             </button>
           )}
         </div>
+
+        {/* Web URL / Article Ingestion Bar */}
+        <form
+          onSubmit={handleUrlSubmit}
+          className="mx-auto max-w-lg mt-4 flex items-center gap-2 p-2 rounded-2xl bg-[#0B0D15]/90 border border-white/[0.1] focus-within:border-cyan-500/50 backdrop-blur-xl"
+        >
+          <div className="ps-2.5 text-cyan-400 shrink-0">
+            <Link2 className="w-4 h-4" />
+          </div>
+          <input
+            type="url"
+            required
+            dir="ltr"
+            value={urlValue}
+            onChange={(e) => setUrlValue(e.target.value)}
+            placeholder={t.urlPlaceholder}
+            disabled={isIngestingUrl || isUploading}
+            className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={isIngestingUrl || isUploading || !urlValue.trim()}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+          >
+            {isIngestingUrl ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{t.ingestingUrlBtn}</span>
+              </>
+            ) : (
+              <span>{t.ingestUrlSubmit}</span>
+            )}
+          </button>
+        </form>
 
         <div className="mt-5">
           <button

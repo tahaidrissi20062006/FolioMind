@@ -13,9 +13,11 @@ import {
 import type {
   ActiveTab,
   ChatMessage,
+  ChatSessionItem,
   DocumentItem,
   ExactSearchResult,
   FlashcardItem,
+  FolderItem,
   JobStatus,
   LangCode,
   QuizItem,
@@ -28,6 +30,7 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { Sidebar } from './components/sidebar/Sidebar';
 import { WelcomeScreen } from './components/welcome/WelcomeScreen';
 import { PdfViewerPane } from './components/pdf/PdfViewerPane';
+import { ArticleViewerPane } from './components/pdf/ArticleViewerPane';
 import { ChatTab } from './components/chat/ChatTab';
 import { SummaryTab } from './components/tabs/SummaryTab';
 import { StudyTab } from './components/tabs/StudyTab';
@@ -53,13 +56,21 @@ function WorkspaceApp() {
   }, [lang]);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [folders, setFolders] = useState<FolderItem[]>([]);
+  const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
+
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
   const [standaloneGeneralMode, setStandaloneGeneralMode] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('chat');
   const [searchScope, setSearchScope] = useState<SearchScope>('single');
   const [pdfPage, setPdfPage] = useState<number>(1);
 
+  // Multi-Session Chats State
+  const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+
   const [isUploading, setIsUploading] = useState(false);
+  const [isIngestingUrl, setIsIngestingUrl] = useState(false);
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
   const [backgroundJob, setBackgroundJob] = useState<JobStatus | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -91,10 +102,15 @@ function WorkspaceApp() {
 
   useEffect(() => {
     if (user) {
+      fetchFolders();
       fetchDocuments();
     } else {
       setDocuments([]);
+      setFolders([]);
+      setSelectedFolderId('all');
       setSelectedDoc(null);
+      setSessions([]);
+      setActiveSessionId(null);
       setMessages([]);
       setStandaloneGeneralMode(false);
     }
@@ -141,6 +157,68 @@ function WorkspaceApp() {
     return () => clearInterval(timer);
   }, [selectedDoc?.id, backgroundJob?.status]);
 
+  const fetchFolders = async () => {
+    try {
+      const res = await apiFetch('/api/folders');
+      if (res.ok) {
+        const data: FolderItem[] = await res.json();
+        setFolders(data);
+      }
+    } catch (err) {
+      console.error('Error fetching folders:', err);
+    }
+  };
+
+  const handleCreateFolder = async (name: string, color: string): Promise<boolean> => {
+    try {
+      const res = await apiFetch('/api/folders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, color }),
+      });
+      if (!res.ok) return false;
+      const created: FolderItem = await res.json();
+      setFolders((prev) => [...prev, created]);
+      setSelectedFolderId(created.id);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleDeleteFolder = async (folderId: string) => {
+    try {
+      await apiFetch(`/api/folders/${folderId}`, { method: 'DELETE' });
+      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+      setDocuments((prev) =>
+        prev.map((d) => (d.folder_id === folderId ? { ...d, folder_id: null } : d))
+      );
+      if (selectedFolderId === folderId) {
+        setSelectedFolderId('all');
+      }
+    } catch (err) {
+      console.error('Delete folder error:', err);
+    }
+  };
+
+  const handleAssignDocumentFolder = async (docId: string, folderId: string | null) => {
+    try {
+      const res = await apiFetch(`/api/documents/${docId}/folder`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_id: folderId }),
+      });
+      if (res.ok) {
+        setDocuments((prev) =>
+          prev.map((d) => (d.id === docId ? { ...d, folder_id: folderId } : d))
+        );
+        await fetchFolders();
+      }
+    } catch (err) {
+      console.error('Assign folder error:', err);
+    }
+  };
+
   const fetchDocuments = async () => {
     try {
       const res = await apiFetch('/api/documents');
@@ -152,6 +230,114 @@ function WorkspaceApp() {
       }
     } catch (err) {
       console.error('Error fetching documents:', err);
+    }
+  };
+
+  const loadSessionsForContext = async (docId: string | null) => {
+    const endpoint = docId ? `/api/documents/${docId}/sessions` : '/api/general/sessions';
+    const res = await apiFetch(endpoint);
+    if (!res.ok) return;
+    const list: ChatSessionItem[] = await res.json();
+    setSessions(list);
+    if (list.length > 0) {
+      const targetId = list[0].id;
+      setActiveSessionId(targetId);
+      const msgRes = await apiFetch(`/api/sessions/${targetId}/messages`);
+      if (msgRes.ok) {
+        const saved: ChatMessage[] = await msgRes.json();
+        setMessages(saved);
+      } else {
+        setMessages([]);
+      }
+    } else {
+      setActiveSessionId(null);
+      setMessages([]);
+    }
+  };
+
+  const refreshSessionsListOnly = async (docId: string | null) => {
+    try {
+      const endpoint = docId ? `/api/documents/${docId}/sessions` : '/api/general/sessions';
+      const res = await apiFetch(endpoint);
+      if (res.ok) {
+        const list: ChatSessionItem[] = await res.json();
+        setSessions(list);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSelectSession = async (sessionId: string) => {
+    if (sessionId === activeSessionId || isStreaming) return;
+    setActiveSessionId(sessionId);
+    try {
+      const msgRes = await apiFetch(`/api/sessions/${sessionId}/messages`);
+      if (msgRes.ok) {
+        const saved: ChatMessage[] = await msgRes.json();
+        setMessages(saved);
+      } else {
+        setMessages([]);
+      }
+    } catch {
+      setMessages([]);
+    }
+  };
+
+  const handleCreateSession = async () => {
+    if (isStreaming) return;
+    const endpoint = selectedDoc
+      ? `/api/documents/${selectedDoc.id}/sessions`
+      : '/api/general/sessions';
+    try {
+      const res = await apiFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const created: ChatSessionItem = await res.json();
+        setSessions((prev) => [created, ...prev]);
+        setActiveSessionId(created.id);
+        setMessages([]);
+      }
+    } catch (err) {
+      console.error('Create session error:', err);
+    }
+  };
+
+  const handleRenameSession = async (sessionId: string, newTitle: string) => {
+    try {
+      const res = await apiFetch(`/api/sessions/${sessionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: newTitle }),
+      });
+      if (res.ok) {
+        const updated: ChatSessionItem = await res.json();
+        setSessions((prev) =>
+          prev.map((s) => (s.id === sessionId ? { ...s, title: updated.title } : s))
+        );
+      }
+    } catch (err) {
+      console.error('Rename session error:', err);
+    }
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    try {
+      await apiFetch(`/api/sessions/${sessionId}`, { method: 'DELETE' });
+      const remaining = sessions.filter((s) => s.id !== sessionId);
+      setSessions(remaining);
+      if (activeSessionId === sessionId) {
+        if (remaining.length > 0) {
+          await handleSelectSession(remaining[0].id);
+        } else {
+          await loadSessionsForContext(selectedDoc ? selectedDoc.id : null);
+        }
+      }
+    } catch (err) {
+      console.error('Delete session error:', err);
     }
   };
 
@@ -173,13 +359,7 @@ function WorkspaceApp() {
       setExactResults([]);
       setLastSearchedTerm('');
 
-      const msgRes = await apiFetch(`/api/documents/${docId}/messages`);
-      if (msgRes.ok) {
-        const savedMessages: ChatMessage[] = await msgRes.json();
-        setMessages(savedMessages);
-      } else {
-        setMessages([]);
-      }
+      await loadSessionsForContext(docId);
     } catch (err) {
       console.error('Error loading document details:', err);
     }
@@ -191,15 +371,7 @@ function WorkspaceApp() {
     setSearchScope('general');
     setActiveTab('chat');
     setMessages([]);
-    try {
-      const res = await apiFetch('/api/general/messages');
-      if (res.ok) {
-        const saved: ChatMessage[] = await res.json();
-        setMessages(saved);
-      }
-    } catch {
-      // ignore
-    }
+    await loadSessionsForContext(null);
   };
 
   const findDocByTitle = (rawTitle: string): DocumentItem | undefined => {
@@ -230,6 +402,7 @@ function WorkspaceApp() {
       setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
       const validPage = Math.max(1, Math.min(page, fullDoc.total_pages));
       setPdfPage(validPage);
+      await loadSessionsForContext(docId);
     } catch (err) {
       console.error('Cross-document jump error:', err);
     }
@@ -239,7 +412,9 @@ function WorkspaceApp() {
     if (isStreaming) return;
     setMessages([]);
     try {
-      if (selectedDoc) {
+      if (activeSessionId) {
+        await apiFetch(`/api/sessions/${activeSessionId}/messages`, { method: 'DELETE' });
+      } else if (selectedDoc) {
         await apiFetch(`/api/documents/${selectedDoc.id}/messages`, { method: 'DELETE' });
       } else if (standaloneGeneralMode) {
         await apiFetch('/api/general/messages', { method: 'DELETE' });
@@ -360,17 +535,21 @@ function WorkspaceApp() {
       }
 
       const newDoc: DocumentItem = await res.json();
+      if (selectedFolderId !== 'all') {
+        await handleAssignDocumentFolder(newDoc.id, selectedFolderId);
+        newDoc.folder_id = selectedFolderId;
+      }
       await fetchDocuments();
       setStandaloneGeneralMode(false);
       setSelectedDoc(newDoc);
       setSearchScope('single');
       setBackgroundJob(newDoc.job || { status: 'indexing', percent: 15, step: 'Vectorizing...' });
       setPdfPage(1);
-      setMessages([]);
       setQuizQuestions([]);
       setFlashcards([]);
       setExactResults([]);
       setActiveTab('chat');
+      await loadSessionsForContext(newDoc.id);
     } catch (err: unknown) {
       if (!(err instanceof Error && err.name === 'AbortError')) {
         alert(
@@ -383,6 +562,45 @@ function WorkspaceApp() {
       setIsUploading(false);
       uploadAbortRef.current = null;
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const ingestWebUrl = async (url: string): Promise<boolean> => {
+    setIsIngestingUrl(true);
+    try {
+      const res = await apiFetch('/api/documents/ingest-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, language: lang }),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.detail || 'Failed to index URL');
+      }
+
+      const newDoc: DocumentItem = await res.json();
+      if (selectedFolderId !== 'all') {
+        await handleAssignDocumentFolder(newDoc.id, selectedFolderId);
+        newDoc.folder_id = selectedFolderId;
+      }
+      await fetchDocuments();
+      setStandaloneGeneralMode(false);
+      setSelectedDoc(newDoc);
+      setSearchScope('single');
+      setBackgroundJob(newDoc.job || { status: 'indexing', percent: 15, step: 'Vectorizing...' });
+      setPdfPage(1);
+      setQuizQuestions([]);
+      setFlashcards([]);
+      setExactResults([]);
+      setActiveTab('chat');
+      await loadSessionsForContext(newDoc.id);
+      return true;
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'An error occurred while indexing the URL.');
+      return false;
+    } finally {
+      setIsIngestingUrl(false);
     }
   };
 
@@ -421,6 +639,7 @@ function WorkspaceApp() {
       await apiFetch(`/api/documents/${docId}`, { method: 'DELETE' });
       const updated = documents.filter((d) => d.id !== docId);
       setDocuments(updated);
+      await fetchFolders();
       if (selectedDoc?.id === docId) {
         setBackgroundJob(null);
         if (updated.length > 0) {
@@ -488,6 +707,7 @@ function WorkspaceApp() {
         signal: controller.signal,
         body: JSON.stringify({
           document_id: selectedDoc?.id || null,
+          session_id: activeSessionId,
           question,
           history: historyPayload,
           language: lang,
@@ -540,6 +760,7 @@ function WorkspaceApp() {
     } finally {
       setIsStreaming(false);
       chatAbortRef.current = null;
+      await refreshSessionsListOnly(selectedDoc ? selectedDoc.id : null);
     }
   };
 
@@ -581,15 +802,23 @@ function WorkspaceApp() {
         user={user}
         onLogout={logout}
         documents={documents}
+        folders={folders}
+        selectedFolderId={selectedFolderId}
+        setSelectedFolderId={setSelectedFolderId}
+        onCreateFolder={handleCreateFolder}
+        onDeleteFolder={handleDeleteFolder}
+        onAssignDocumentFolder={handleAssignDocumentFolder}
         selectedDoc={selectedDoc}
         standaloneGeneralMode={standaloneGeneralMode}
         isUploading={isUploading}
+        isIngestingUrl={isIngestingUrl}
         backgroundJob={backgroundJob}
         fileInputRef={fileInputRef}
         onFileInputChange={(e) => {
           const file = e.target.files?.[0];
           if (file) uploadPdfFile(file);
         }}
+        onIngestUrl={ingestWebUrl}
         onCancelUploadOrIndexing={handleCancelUploadOrIndexing}
         onOpenStandaloneGeneralAI={openStandaloneGeneralAI}
         onSelectDocument={selectDocument}
@@ -598,15 +827,29 @@ function WorkspaceApp() {
 
       {selectedDoc ? (
         <main className="relative z-10 flex-1 min-h-0 flex p-3 gap-3 overflow-hidden">
-          <PdfViewerPane
-            documentId={selectedDoc.id}
-            documentTitle={selectedDoc.title}
-            totalPages={selectedDoc.total_pages}
-            pdfPage={pdfPage}
-            dir={t.dir}
-            pageLabel={t.pageLabel}
-            onJumpToPage={jumpToPage}
-          />
+          {selectedDoc.source_type === 'url' ? (
+            <ArticleViewerPane
+              documentId={selectedDoc.id}
+              documentTitle={selectedDoc.title}
+              sourceUrl={selectedDoc.source_url}
+              totalPages={selectedDoc.total_pages}
+              pdfPage={pdfPage}
+              dir={t.dir}
+              pageLabel={t.sectionLabel}
+              openSourceLabel={t.openOriginalUrl}
+              onJumpToPage={jumpToPage}
+            />
+          ) : (
+            <PdfViewerPane
+              documentId={selectedDoc.id}
+              documentTitle={selectedDoc.title}
+              totalPages={selectedDoc.total_pages}
+              pdfPage={pdfPage}
+              dir={t.dir}
+              pageLabel={t.pageLabel}
+              onJumpToPage={jumpToPage}
+            />
+          )}
 
           <section className="w-1/2 min-h-0 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
             <div className="h-14 px-3.5 border-b border-white/[0.07] flex items-center justify-between gap-2 bg-white/[0.02]">
@@ -779,6 +1022,12 @@ function WorkspaceApp() {
                 t={t}
                 lang={lang}
                 selectedDoc={selectedDoc}
+                sessions={sessions}
+                activeSessionId={activeSessionId}
+                onSelectSession={handleSelectSession}
+                onCreateSession={handleCreateSession}
+                onRenameSession={handleRenameSession}
+                onDeleteSession={handleDeleteSession}
                 searchScope={searchScope}
                 setSearchScope={setSearchScope}
                 messages={messages}
@@ -847,6 +1096,12 @@ function WorkspaceApp() {
               t={t}
               lang={lang}
               selectedDoc={null}
+              sessions={sessions}
+              activeSessionId={activeSessionId}
+              onSelectSession={handleSelectSession}
+              onCreateSession={handleCreateSession}
+              onRenameSession={handleRenameSession}
+              onDeleteSession={handleDeleteSession}
               searchScope={searchScope}
               setSearchScope={setSearchScope}
               messages={messages}
@@ -870,8 +1125,10 @@ function WorkspaceApp() {
         <WelcomeScreen
           t={t}
           isUploading={isUploading}
+          isIngestingUrl={isIngestingUrl}
           fileInputRef={fileInputRef}
           onUploadFile={uploadPdfFile}
+          onIngestUrl={ingestWebUrl}
           onCancelUpload={handleCancelUploadOrIndexing}
           onOpenStandaloneGeneralAI={openStandaloneGeneralAI}
         />
