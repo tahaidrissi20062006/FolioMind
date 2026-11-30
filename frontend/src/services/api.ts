@@ -1,44 +1,22 @@
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-export const TOKEN_STORAGE_KEY = 'foliomind_token';
+const RAW_API_URL = (import.meta.env.VITE_API_URL as string | undefined) || '';
+export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, '');
 
-type UnauthorizedHandler = () => void;
-let onUnauthorizedCallback: UnauthorizedHandler | null = null;
-
-export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
-  onUnauthorizedCallback = handler;
-}
-
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
-}
-
-export function setStoredToken(token: string | null) {
-  if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-  }
+export function buildApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalizedPath}`;
 }
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const token = getStoredToken();
+  const token = localStorage.getItem('foliomind_token');
   const headers = new Headers(init.headers || {});
 
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  return fetch(buildApiUrl(path), {
     ...init,
     headers,
   });
-
-  if (response.status === 401 && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
-    setStoredToken(null);
-    if (onUnauthorizedCallback) {
-      onUnauthorizedCallback();
-    }
-  }
-
-  return response;
 }
