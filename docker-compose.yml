@@ -31,6 +31,8 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       DATABASE_URL: postgresql://${POSTGRES_USER:-foliomind}:${POSTGRES_PASSWORD:-foliomind_secret}@db:5432/${POSTGRES_DB:-foliomind_db}
       UPLOAD_DIR: /app/uploads
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-foliomind_super_secret_jwt_key_change_in_prod_2026}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
     ports:
       - "8000:8000"
     volumes:

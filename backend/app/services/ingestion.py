@@ -27,6 +27,20 @@ CANCELLED_JOBS: set[str] = set()
 JOBS_LOCK = threading.Lock()
 
 
+def get_document_pdf_path(document_id: str, user_id: str | None = None) -> str | None:
+    """Resolve user-scoped PDF storage path with fallback to legacy flat storage."""
+    if user_id:
+        scoped_path = os.path.join(settings.UPLOAD_DIR, str(user_id), f"{document_id}.pdf")
+        if os.path.exists(scoped_path):
+            return scoped_path
+
+    legacy_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+    if os.path.exists(legacy_path):
+        return legacy_path
+
+    return None
+
+
 def sanitize_text(text: str) -> str:
     """Remove NUL bytes and invalid UTF-8 surrogates common in Arabic PDFs."""
     text = text.replace("\x00", "")
@@ -100,29 +114,51 @@ def update_job_status(document_id: str, status: str, percent: int, step: str) ->
         }
 
 
-def cleanup_cancelled_document(document_id: str) -> None:
-    """Remove partially indexed document from database and local storage."""
+def cleanup_cancelled_document(document_id: str, user_id: str | None = None) -> None:
+    """Remove partially or fully indexed document owned by user_id from DB and storage."""
+    resolved_user_id = user_id
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("DELETE FROM documents WHERE id = %s::uuid;", (document_id,))
+                if resolved_user_id:
+                    cur.execute(
+                        "DELETE FROM documents WHERE id = %s::uuid AND user_id = %s::uuid;",
+                        (document_id, resolved_user_id),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT user_id::text AS user_id FROM documents WHERE id = %s::uuid;",
+                        (document_id,),
+                    )
+                    row = cur.fetchone()
+                    if row and row.get("user_id"):
+                        resolved_user_id = row["user_id"]
+                    cur.execute("DELETE FROM documents WHERE id = %s::uuid;", (document_id,))
             conn.commit()
     except Exception:
         pass
 
-    pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
-    if os.path.exists(pdf_path):
-        try:
-            os.remove(pdf_path)
-        except Exception:
-            pass
+    candidate_paths = [os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")]
+    if resolved_user_id:
+        candidate_paths.insert(
+            0, os.path.join(settings.UPLOAD_DIR, str(resolved_user_id), f"{document_id}.pdf")
+        )
+
+    for pdf_path in candidate_paths:
+        if os.path.exists(pdf_path):
+            try:
+                os.remove(pdf_path)
+            except Exception:
+                pass
 
     with JOBS_LOCK:
         CANCELLED_JOBS.discard(document_id)
         INDEXING_JOBS.pop(document_id, None)
 
 
-def embed_single_batch(batch_index: int, batch_rows: list[tuple[int, str]]) -> tuple[int, list[tuple[int, list[float]]]]:
+def embed_single_batch(
+    batch_index: int, batch_rows: list[tuple[int, str]]
+) -> tuple[int, list[tuple[int, list[float]]]]:
     """Embed one batch of (chunk_id, content) pairs with retry backoff."""
     texts = [row[1] for row in batch_rows]
     chunk_ids = [row[0] for row in batch_rows]
@@ -234,6 +270,7 @@ def _ocr_page_image(page_num: int, img_bytes: bytes, mime_type: str) -> tuple[in
 
 def run_background_vectorization(
     document_id: str,
+    user_id: str,
     title: str,
     total_pages: int,
     chunks: list[dict],
@@ -243,7 +280,7 @@ def run_background_vectorization(
     """Parallel batch embedding + resilient executive summary."""
     try:
         if is_job_cancelled(document_id):
-            cleanup_cancelled_document(document_id)
+            cleanup_cancelled_document(document_id, user_id)
             return
 
         update_job_status(document_id, "indexing", start_pct, "Loading chunk IDs...")
@@ -288,7 +325,7 @@ def run_background_vectorization(
             for future in as_completed(futures):
                 if is_job_cancelled(document_id):
                     executor.shutdown(wait=False, cancel_futures=True)
-                    cleanup_cancelled_document(document_id)
+                    cleanup_cancelled_document(document_id, user_id)
                     return
 
                 _, id_vector_pairs = future.result()
@@ -322,21 +359,21 @@ def run_background_vectorization(
                 )
 
         if is_job_cancelled(document_id):
-            cleanup_cancelled_document(document_id)
+            cleanup_cancelled_document(document_id, user_id)
             return
 
         update_job_status(document_id, "indexing", 92, "Generating executive summary...")
         summary = generate_fast_executive_summary(title, total_pages, chunks, language)
 
         if is_job_cancelled(document_id):
-            cleanup_cancelled_document(document_id)
+            cleanup_cancelled_document(document_id, user_id)
             return
 
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE documents SET summary = %s WHERE id = %s::uuid;",
-                    (summary, document_id),
+                    "UPDATE documents SET summary = %s WHERE id = %s::uuid AND user_id = %s::uuid;",
+                    (summary, document_id, user_id),
                 )
             conn.commit()
 
@@ -344,13 +381,18 @@ def run_background_vectorization(
 
     except Exception as e:
         if is_job_cancelled(document_id):
-            cleanup_cancelled_document(document_id)
+            cleanup_cancelled_document(document_id, user_id)
         else:
             update_job_status(document_id, "error", 0, f"Indexing error: {str(e)}")
 
 
 def run_background_ocr_and_vectorization(
-    document_id: str, pdf_path: str, title: str, total_pages: int, language: str
+    document_id: str,
+    user_id: str,
+    pdf_path: str,
+    title: str,
+    total_pages: int,
+    language: str,
 ) -> None:
     """Background Vision OCR pipeline for scanned image-only PDFs."""
     all_ocr_chunks: list[dict] = []
@@ -361,7 +403,7 @@ def run_background_ocr_and_vectorization(
         try:
             for start_idx in range(0, total_pages, batch_pages):
                 if is_job_cancelled(document_id):
-                    cleanup_cancelled_document(document_id)
+                    cleanup_cancelled_document(document_id, user_id)
                     return
 
                 end_idx = min(start_idx + batch_pages, total_pages)
@@ -427,18 +469,23 @@ def run_background_ocr_and_vectorization(
             return
 
         run_background_vectorization(
-            document_id, title, total_pages, all_ocr_chunks, language, start_pct=52
+            document_id, user_id, title, total_pages, all_ocr_chunks, language, start_pct=52
         )
 
     except Exception as e:
         if is_job_cancelled(document_id):
-            cleanup_cancelled_document(document_id)
+            cleanup_cancelled_document(document_id, user_id)
         else:
             update_job_status(document_id, "error", 0, f"OCR error: {str(e)}")
 
 
-def ingest_pdf_fast(temp_file_path: str, original_title: str, language: str = "auto") -> dict:
-    """Instant ingestion supporting both native text PDFs and scanned image-only PDFs via Vision OCR."""
+def ingest_pdf_fast(
+    temp_file_path: str,
+    original_title: str,
+    user_id: str,
+    language: str = "auto",
+) -> dict:
+    """User-isolated ingestion supporting native text PDFs and scanned PDFs via Vision OCR."""
     doc = fitz.open(temp_file_path)
     total_pages = len(doc)
 
@@ -462,17 +509,18 @@ def ingest_pdf_fast(temp_file_path: str, original_title: str, language: str = "a
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO documents (title, total_pages, summary)
-                VALUES (%s, %s, %s)
+                INSERT INTO documents (user_id, title, total_pages, summary)
+                VALUES (%s::uuid, %s, %s, %s)
                 RETURNING id, title, total_pages, summary, created_at;
                 """,
-                (original_title, total_pages, placeholder_summary),
+                (user_id, original_title, total_pages, placeholder_summary),
             )
             doc_record = cur.fetchone()
             document_id = str(doc_record["id"])
 
-            os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-            final_pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+            user_upload_dir = os.path.join(settings.UPLOAD_DIR, str(user_id))
+            os.makedirs(user_upload_dir, exist_ok=True)
+            final_pdf_path = os.path.join(user_upload_dir, f"{document_id}.pdf")
             shutil.move(temp_file_path, final_pdf_path)
 
             if not is_scanned_pdf:
@@ -493,7 +541,7 @@ def ingest_pdf_fast(temp_file_path: str, original_title: str, language: str = "a
         )
         worker = threading.Thread(
             target=run_background_ocr_and_vectorization,
-            args=(document_id, final_pdf_path, original_title, total_pages, language),
+            args=(document_id, user_id, final_pdf_path, original_title, total_pages, language),
             daemon=True,
         )
         worker.start()
@@ -501,7 +549,7 @@ def ingest_pdf_fast(temp_file_path: str, original_title: str, language: str = "a
         update_job_status(document_id, "indexing", 10, "Starting parallel vectorization...")
         worker = threading.Thread(
             target=run_background_vectorization,
-            args=(document_id, original_title, total_pages, all_chunks, language, 15),
+            args=(document_id, user_id, original_title, total_pages, all_chunks, language, 15),
             daemon=True,
         )
         worker.start()

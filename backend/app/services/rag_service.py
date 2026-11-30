@@ -86,6 +86,16 @@ Core Behavioral & Grounding Rules:
 <<<FOLLOWUPS>>>["Question 1?", "Question 2?", "Question 3?"]
 """
 
+GENERAL_SYSTEM_PROMPT = """
+You are "FolioMind General AI", an expert, versatile research, coding, and analytical AI assistant.
+
+Core Rules:
+1. Answer the user's question directly, accurately, and comprehensively using your full general knowledge across science, programming, history, writing, and analysis.
+2. Use clean Markdown formatting (headings, bullet points, numbered lists, bold terms, and fenced code blocks with language tags for code).
+3. Dynamic Follow-ups: At the very end of your response, on a new line, append exactly this tag followed by a valid JSON array of 3 concise, insightful follow-up questions in the same language as your response:
+<<<FOLLOWUPS>>>["Question 1?", "Question 2?", "Question 3?"]
+"""
+
 
 def _normalize_digits(text: str) -> str:
     trans = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
@@ -135,7 +145,8 @@ def is_broad_document_query(question: str) -> bool:
 
 
 def save_chat_message(
-    document_id: str,
+    user_id: str,
+    document_id: str | None,
     role: str,
     text: str,
     sources: list | None = None,
@@ -148,11 +159,12 @@ def save_chat_message(
             cur.execute(
                 """
                 INSERT INTO chat_messages (
-                    document_id, role, text, sources, followups, model_used, response_time
+                    user_id, document_id, role, text, sources, followups, model_used, response_time
                 )
-                VALUES (%s::uuid, %s, %s, %s::jsonb, %s::jsonb, %s, %s);
+                VALUES (%s::uuid, %s::uuid, %s, %s, %s::jsonb, %s::jsonb, %s, %s);
                 """,
                 (
+                    user_id,
                     document_id,
                     role,
                     text,
@@ -165,52 +177,89 @@ def save_chat_message(
         conn.commit()
 
 
-def truncate_chat_history(document_id: str, keep_count: int) -> None:
+def truncate_chat_history(user_id: str, document_id: str | None, keep_count: int) -> None:
     with get_db_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                DELETE FROM chat_messages
-                WHERE id IN (
-                    SELECT id FROM chat_messages
-                    WHERE document_id = %s::uuid
-                    ORDER BY id ASC
-                    OFFSET %s
-                );
-                """,
-                (document_id, max(0, keep_count)),
-            )
+            if document_id:
+                cur.execute(
+                    """
+                    DELETE FROM chat_messages
+                    WHERE id IN (
+                        SELECT id FROM chat_messages
+                        WHERE user_id = %s::uuid AND document_id = %s::uuid
+                        ORDER BY id ASC
+                        OFFSET %s
+                    );
+                    """,
+                    (user_id, document_id, max(0, keep_count)),
+                )
+            else:
+                cur.execute(
+                    """
+                    DELETE FROM chat_messages
+                    WHERE id IN (
+                        SELECT id FROM chat_messages
+                        WHERE user_id = %s::uuid AND document_id IS NULL
+                        ORDER BY id ASC
+                        OFFSET %s
+                    );
+                    """,
+                    (user_id, max(0, keep_count)),
+                )
         conn.commit()
 
 
-def get_chat_history(document_id: str) -> list[dict]:
+def get_chat_history(user_id: str, document_id: str | None) -> list[dict]:
     with get_db_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT
-                    role,
-                    text,
-                    sources,
-                    followups,
-                    model_used AS "modelUsed",
-                    response_time AS "responseTime"
-                FROM chat_messages
-                WHERE document_id = %s::uuid
-                ORDER BY id ASC;
-                """,
-                (document_id,),
-            )
+            if document_id:
+                cur.execute(
+                    """
+                    SELECT
+                        role,
+                        text,
+                        sources,
+                        followups,
+                        model_used AS "modelUsed",
+                        response_time AS "responseTime"
+                    FROM chat_messages
+                    WHERE user_id = %s::uuid AND document_id = %s::uuid
+                    ORDER BY id ASC;
+                    """,
+                    (user_id, document_id),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT
+                        role,
+                        text,
+                        sources,
+                        followups,
+                        model_used AS "modelUsed",
+                        response_time AS "responseTime"
+                    FROM chat_messages
+                    WHERE user_id = %s::uuid AND document_id IS NULL
+                    ORDER BY id ASC;
+                    """,
+                    (user_id,),
+                )
             return cur.fetchall()
 
 
-def clear_chat_history(document_id: str) -> None:
+def clear_chat_history(user_id: str, document_id: str | None) -> None:
     with get_db_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "DELETE FROM chat_messages WHERE document_id = %s::uuid;",
-                (document_id,),
-            )
+            if document_id:
+                cur.execute(
+                    "DELETE FROM chat_messages WHERE user_id = %s::uuid AND document_id = %s::uuid;",
+                    (user_id, document_id),
+                )
+            else:
+                cur.execute(
+                    "DELETE FROM chat_messages WHERE user_id = %s::uuid AND document_id IS NULL;",
+                    (user_id,),
+                )
         conn.commit()
 
 
@@ -262,8 +311,11 @@ def get_candidate_models() -> list[str]:
     return _CACHED_MODELS
 
 
-def _ocr_single_page_on_demand(document_id: str, page_number: int) -> list[dict]:
-    pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+def _ocr_single_page_on_demand(user_id: str, document_id: str, page_number: int) -> list[dict]:
+    scoped_pdf = os.path.join(settings.UPLOAD_DIR, str(user_id), f"{document_id}.pdf")
+    legacy_pdf = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+    pdf_path = scoped_pdf if os.path.exists(scoped_pdf) else legacy_pdf
+
     if not os.path.exists(pdf_path):
         return []
 
@@ -312,7 +364,10 @@ def _ocr_single_page_on_demand(document_id: str, page_number: int) -> list[dict]
                     """
                     WITH ins AS (
                         INSERT INTO document_chunks (document_id, page_number, content)
-                        VALUES (%s::uuid, %s, %s)
+                        SELECT %s::uuid, %s, %s
+                        WHERE EXISTS (
+                            SELECT 1 FROM documents WHERE id = %s::uuid AND user_id = %s::uuid
+                        )
                         RETURNING id, document_id, page_number, section_title, content
                     )
                     SELECT
@@ -326,7 +381,7 @@ def _ocr_single_page_on_demand(document_id: str, page_number: int) -> list[dict]
                     FROM ins
                     JOIN documents d ON ins.document_id = d.id;
                     """,
-                    (document_id, page_number, cleaned),
+                    (document_id, page_number, cleaned, document_id, user_id),
                 )
                 row = cur.fetchone()
                 if row:
@@ -367,20 +422,21 @@ def _embed_query_fast(question: str) -> list[float] | None:
 
 
 def retrieve_hybrid_context(
-    document_id: str,
+    user_id: str,
+    document_id: str | None,
     question: str,
     match_count: int = 6,
     scope: str = "single",
 ) -> list[dict]:
-    """Execute single-document or cross-vault Multi-Document Hybrid RRF retrieval."""
-    is_all = scope == "all"
+    """Execute user-isolated single-document or cross-vault Hybrid RRF retrieval."""
+    is_all = scope == "all" or not document_id
     effective_limit = 8 if is_all else match_count
     requested_pages = [] if is_all else extract_requested_pages(question)
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             # 1. Direct page lookup in single-document mode
-            if requested_pages:
+            if requested_pages and document_id:
                 cur.execute(
                     """
                     SELECT
@@ -393,17 +449,19 @@ def retrieve_hybrid_context(
                         1.0::FLOAT AS score
                     FROM document_chunks c
                     JOIN documents d ON c.document_id = d.id
-                    WHERE c.document_id = %s::uuid AND c.page_number = ANY(%s)
+                    WHERE d.user_id = %s::uuid
+                      AND c.document_id = %s::uuid
+                      AND c.page_number = ANY(%s)
                     ORDER BY c.page_number ASC, c.id ASC;
                     """,
-                    (document_id, requested_pages),
+                    (user_id, document_id, requested_pages),
                 )
                 page_rows = cur.fetchall()
 
                 found_pages = {r["page_number"] for r in page_rows}
                 for p in requested_pages:
                     if p not in found_pages:
-                        page_rows.extend(_ocr_single_page_on_demand(document_id, p))
+                        page_rows.extend(_ocr_single_page_on_demand(user_id, document_id, p))
 
                 if page_rows:
                     page_rows.sort(key=lambda r: (r["page_number"], r["id"]))
@@ -429,13 +487,15 @@ def retrieve_hybrid_context(
                                 COUNT(*) OVER (PARTITION BY c.document_id) AS doc_cnt
                             FROM document_chunks c
                             JOIN documents d ON c.document_id = d.id
+                            WHERE d.user_id = %s::uuid
                         )
                         SELECT id, document_id, document_title, page_number, section_title, content, 0.85::FLOAT AS score
                         FROM per_doc
                         WHERE doc_rn IN (1, GREATEST(1, doc_cnt / 2), doc_cnt)
                         ORDER BY document_title ASC, page_number ASC
                         LIMIT 10;
-                        """
+                        """,
+                        (user_id,),
                     )
                 else:
                     cur.execute(
@@ -452,7 +512,7 @@ def retrieve_hybrid_context(
                                 COUNT(*) OVER () AS total_cnt
                             FROM document_chunks c
                             JOIN documents d ON c.document_id = d.id
-                            WHERE c.document_id = %s::uuid
+                            WHERE d.user_id = %s::uuid AND c.document_id = %s::uuid
                         )
                         SELECT id, document_id, document_title, page_number, section_title, content, 0.85::FLOAT AS score
                         FROM ranked
@@ -470,13 +530,13 @@ def retrieve_hybrid_context(
                         ORDER BY page_number ASC, id ASC
                         LIMIT 8;
                         """,
-                        (document_id,),
+                        (user_id, document_id),
                     )
                 stratified = cur.fetchall()
                 if stratified:
                     return stratified
 
-            # 3. Hybrid RRF (Semantic Vector + GIN Keyword Search)
+            # 3. Hybrid RRF (Semantic Vector + GIN Keyword Search) scoped strictly to user_id
             query_vector = _embed_query_fast(question)
             candidate_limit = effective_limit * 2
 
@@ -486,17 +546,19 @@ def retrieve_hybrid_context(
                     cur.execute(
                         """
                         WITH semantic_search AS (
-                            SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s::vector) AS rank
-                            FROM document_chunks
-                            WHERE embedding IS NOT NULL
-                            ORDER BY embedding <=> %s::vector
+                            SELECT c.id, ROW_NUMBER() OVER (ORDER BY c.embedding <=> %s::vector) AS rank
+                            FROM document_chunks c
+                            JOIN documents d ON c.document_id = d.id
+                            WHERE d.user_id = %s::uuid AND c.embedding IS NOT NULL
+                            ORDER BY c.embedding <=> %s::vector
                             LIMIT %s
                         ),
                         keyword_search AS (
-                            SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC) AS rank
-                            FROM document_chunks
-                            WHERE fts @@ plainto_tsquery('simple', %s)
-                            ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC
+                            SELECT c.id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(c.fts, plainto_tsquery('simple', %s)) DESC) AS rank
+                            FROM document_chunks c
+                            JOIN documents d ON c.document_id = d.id
+                            WHERE d.user_id = %s::uuid AND c.fts @@ plainto_tsquery('simple', %s)
+                            ORDER BY ts_rank_cd(c.fts, plainto_tsquery('simple', %s)) DESC
                             LIMIT %s
                         )
                         SELECT
@@ -511,18 +573,21 @@ def retrieve_hybrid_context(
                         JOIN documents d ON c.document_id = d.id
                         LEFT JOIN semantic_search s ON c.id = s.id
                         LEFT JOIN keyword_search k ON c.id = k.id
-                        WHERE s.id IS NOT NULL OR k.id IS NOT NULL
+                        WHERE d.user_id = %s::uuid AND (s.id IS NOT NULL OR k.id IS NOT NULL)
                         ORDER BY score DESC
                         LIMIT %s;
                         """,
                         (
                             vector_str,
+                            user_id,
                             vector_str,
                             candidate_limit,
                             question,
+                            user_id,
                             question,
                             question,
                             candidate_limit,
+                            user_id,
                             effective_limit,
                         ),
                     )
@@ -530,17 +595,19 @@ def retrieve_hybrid_context(
                     cur.execute(
                         """
                         WITH semantic_search AS (
-                            SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s::vector) AS rank
-                            FROM document_chunks
-                            WHERE document_id = %s::uuid AND embedding IS NOT NULL
-                            ORDER BY embedding <=> %s::vector
+                            SELECT c.id, ROW_NUMBER() OVER (ORDER BY c.embedding <=> %s::vector) AS rank
+                            FROM document_chunks c
+                            JOIN documents d ON c.document_id = d.id
+                            WHERE d.user_id = %s::uuid AND c.document_id = %s::uuid AND c.embedding IS NOT NULL
+                            ORDER BY c.embedding <=> %s::vector
                             LIMIT %s
                         ),
                         keyword_search AS (
-                            SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC) AS rank
-                            FROM document_chunks
-                            WHERE document_id = %s::uuid AND fts @@ plainto_tsquery('simple', %s)
-                            ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC
+                            SELECT c.id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(c.fts, plainto_tsquery('simple', %s)) DESC) AS rank
+                            FROM document_chunks c
+                            JOIN documents d ON c.document_id = d.id
+                            WHERE d.user_id = %s::uuid AND c.document_id = %s::uuid AND c.fts @@ plainto_tsquery('simple', %s)
+                            ORDER BY ts_rank_cd(c.fts, plainto_tsquery('simple', %s)) DESC
                             LIMIT %s
                         )
                         SELECT
@@ -555,20 +622,23 @@ def retrieve_hybrid_context(
                         JOIN documents d ON c.document_id = d.id
                         LEFT JOIN semantic_search s ON c.id = s.id
                         LEFT JOIN keyword_search k ON c.id = k.id
-                        WHERE c.document_id = %s::uuid AND (s.id IS NOT NULL OR k.id IS NOT NULL)
+                        WHERE d.user_id = %s::uuid AND c.document_id = %s::uuid AND (s.id IS NOT NULL OR k.id IS NOT NULL)
                         ORDER BY score DESC
                         LIMIT %s;
                         """,
                         (
                             vector_str,
+                            user_id,
                             document_id,
                             vector_str,
                             candidate_limit,
                             question,
+                            user_id,
                             document_id,
                             question,
                             question,
                             candidate_limit,
+                            user_id,
                             document_id,
                             effective_limit,
                         ),
@@ -588,11 +658,11 @@ def retrieve_hybrid_context(
                             ts_rank_cd(c.fts, plainto_tsquery('simple', %s))::FLOAT AS score
                         FROM document_chunks c
                         JOIN documents d ON c.document_id = d.id
-                        WHERE c.fts @@ plainto_tsquery('simple', %s)
+                        WHERE d.user_id = %s::uuid AND c.fts @@ plainto_tsquery('simple', %s)
                         ORDER BY score DESC
                         LIMIT %s;
                         """,
-                        (question, question, effective_limit),
+                        (question, user_id, question, effective_limit),
                     )
                 else:
                     cur.execute(
@@ -607,11 +677,11 @@ def retrieve_hybrid_context(
                             ts_rank_cd(c.fts, plainto_tsquery('simple', %s))::FLOAT AS score
                         FROM document_chunks c
                         JOIN documents d ON c.document_id = d.id
-                        WHERE c.document_id = %s::uuid AND c.fts @@ plainto_tsquery('simple', %s)
+                        WHERE d.user_id = %s::uuid AND c.document_id = %s::uuid AND c.fts @@ plainto_tsquery('simple', %s)
                         ORDER BY score DESC
                         LIMIT %s;
                         """,
-                        (question, document_id, question, effective_limit),
+                        (question, user_id, document_id, question, effective_limit),
                     )
                 results = cur.fetchall()
 
@@ -629,10 +699,11 @@ def retrieve_hybrid_context(
                             0.01::FLOAT AS score
                         FROM document_chunks c
                         JOIN documents d ON c.document_id = d.id
+                        WHERE d.user_id = %s::uuid
                         ORDER BY d.created_at DESC, c.page_number ASC
                         LIMIT %s;
                         """,
-                        (effective_limit,),
+                        (user_id, effective_limit),
                     )
                 else:
                     cur.execute(
@@ -647,18 +718,18 @@ def retrieve_hybrid_context(
                             0.01::FLOAT AS score
                         FROM document_chunks c
                         JOIN documents d ON c.document_id = d.id
-                        WHERE c.document_id = %s::uuid
+                        WHERE d.user_id = %s::uuid AND c.document_id = %s::uuid
                         ORDER BY c.page_number ASC, c.id ASC
                         LIMIT %s;
                         """,
-                        (document_id, effective_limit),
+                        (user_id, document_id, effective_limit),
                     )
                 results = cur.fetchall()
 
             return results
 
 
-def _open_stream_with_fallback(contents: list, system_instruction: str):
+def _open_stream_with_fallback(contents: list, system_instruction: str, temperature: float = 0.25):
     attempt_errors: list[str] = []
 
     for model_name in get_candidate_models():
@@ -668,7 +739,7 @@ def _open_stream_with_fallback(contents: list, system_instruction: str):
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
-                    temperature=0.25,
+                    temperature=temperature,
                 ),
             )
             it = iter(stream)
@@ -678,12 +749,12 @@ def _open_stream_with_fallback(contents: list, system_instruction: str):
         pool = ThreadPoolExecutor(max_workers=1)
         try:
             future = pool.submit(_init_stream, model_name)
-            first_chunk, iterator = future.result(timeout=10.0)
+            first_chunk, iterator = future.result(timeout=12.0)
             pool.shutdown(wait=False)
             return model_name, first_chunk, iterator
         except FuturesTimeoutError:
             pool.shutdown(wait=False, cancel_futures=True)
-            attempt_errors.append(f"{model_name}: timeout after 10s")
+            attempt_errors.append(f"{model_name}: timeout after 12s")
             continue
         except Exception as e:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -694,69 +765,92 @@ def _open_stream_with_fallback(contents: list, system_instruction: str):
 
 
 def stream_rag_answer(
-    document_id: str,
+    user_id: str,
+    document_id: str | None,
     question: str,
-    history: list[dict],
-    language: str = "auto",
+    history: list[dict] | None = None,
+    language: str = "en",
     truncate_from_count: int | None = None,
     scope: str = "single",
 ) -> Generator[str, None, None]:
-    """Stream grounded single-doc or multi-doc RAG responses via SSE."""
-    if truncate_from_count is not None:
-        truncate_chat_history(document_id, truncate_from_count)
-
-    save_chat_message(document_id, "user", question)
+    """Stream grounded RAG responses (single doc or user vault) OR unrestricted General AI chat."""
     start_time = time.time()
+    is_general = scope == "general" or not document_id
+    effective_doc_id = None if is_general else document_id
 
-    chunks = retrieve_hybrid_context(document_id, question, match_count=6, scope=scope)
-    if not chunks:
-        wait_msg = (
-            "جاري استخراج النصوص من صفحات الكتاب المصوّر عبر الرؤية الذكية (Vision OCR)... انتظر بضع ثوانٍ ثم أعد المحاولة."
+    if truncate_from_count is not None:
+        truncate_chat_history(user_id, effective_doc_id, truncate_from_count)
+    save_chat_message(user_id, effective_doc_id, "user", question)
+
+    sources: list[dict] = []
+    if is_general:
+        yield f"data: {json.dumps({'type': 'sources', 'sources': []}, ensure_ascii=False)}\n\n"
+        user_prompt = question
+        lang_rule = (
+            "Respond strictly in clear, well-structured Arabic."
             if language == "ar"
-            else "Vision OCR is currently extracting text from this scanned PDF. Please wait a few seconds and retry."
+            else "Respond strictly in clear, well-structured French."
+            if language == "fr"
+            else "Respond strictly in clear, well-structured English."
+            if language == "en"
+            else "Respond in the exact same language as the user's question."
         )
-        save_chat_message(document_id, "model", wait_msg)
-        yield f"data: {json.dumps({'type': 'token', 'text': wait_msg}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'type': 'done'})}\n\n"
-        return
-
-    sources = [
-        {
-            "document_id": str(c["document_id"]),
-            "document_title": c["document_title"],
-            "page_number": c["page_number"],
-            "snippet": c["content"][:180] + "...",
-            "score": round(c["score"], 4),
-        }
-        for c in chunks
-    ]
-    yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
-
-    if scope == "all":
-        context_blocks = "\n\n---\n\n".join(
-            [f"[Document: {c['document_title']} | Page {c['page_number']}]\n{c['content']}" for c in chunks]
-        )
+        full_system_instruction = f"{GENERAL_SYSTEM_PROMPT}\n\nLanguage Requirement:\n{lang_rule}"
+        temperature = 0.45
     else:
-        context_blocks = "\n\n---\n\n".join(
-            [f"[Page {c['page_number']}]\n{c['content']}" for c in chunks]
+        chunks = retrieve_hybrid_context(
+            user_id=user_id,
+            document_id=document_id,
+            question=question,
+            match_count=8 if scope == "all" else 6,
+            scope=scope,
         )
 
-    formatted_history = []
-    for msg in history[-6:]:
-        role = "user" if msg.get("role") == "user" else "model"
-        cleaned_hist = re.sub(r"<<<FOLLOWUPS>>>.*$", "", msg.get("text", ""), flags=re.DOTALL).strip()
-        if cleaned_hist:
-            formatted_history.append(
-                types.Content(role=role, parts=[types.Part.from_text(text=cleaned_hist)])
+        if not chunks:
+            no_info = (
+                "عذراً، لم أجد معلومات كافية في مستنداتك للإجابة عن هذا السؤال. جرّب التبديل إلى «مساعد عام» للأسئلة خارج الكتب."
+                if language == "ar"
+                else "Désolé, aucune information pertinente trouvée dans vos documents. Essayez le mode « Assistant Général »."
+                if language == "fr"
+                else "Sorry, I could not find enough information in your documents. Switch to « General AI » for questions outside your books."
+            )
+            save_chat_message(user_id, effective_doc_id, "model", no_info, [])
+            yield f"data: {json.dumps({'type': 'sources', 'sources': []}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'token', 'text': no_info}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+            return
+
+        sources = [
+            {
+                "document_id": str(c["document_id"]),
+                "document_title": c["document_title"],
+                "page_number": c["page_number"],
+                "snippet": c["content"][:180] + "...",
+                "score": round(c["score"], 4),
+            }
+            for c in chunks
+        ]
+        yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
+
+        if scope == "all":
+            context_blocks = "\n\n---\n\n".join(
+                [
+                    f"[Document: {c['document_title']} | Page {c['page_number']}]\n{c['content']}"
+                    for c in chunks
+                ]
+            )
+        else:
+            context_blocks = "\n\n---\n\n".join(
+                [f"[Page {c['page_number']}]\n{c['content']}" for c in chunks]
             )
 
-    mode_label = (
-        "MULTI-DOCUMENT VAULT SEARCH (All Indexed Books)"
-        if scope == "all"
-        else "SINGLE-DOCUMENT SEARCH (Current Book Only)"
-    )
+        mode_label = (
+            "MULTI-DOCUMENT VAULT SEARCH (All User Indexed Books)"
+            if scope == "all"
+            else "SINGLE-DOCUMENT SEARCH (Current Book Only)"
+        )
 
-    augmented_prompt = f"""
+        user_prompt = f"""
 Search Mode: {mode_label}
 
 Retrieved Document Excerpts:
@@ -765,13 +859,24 @@ Retrieved Document Excerpts:
 ---
 User Message: {question}
 """
+        lang_rule = LANGUAGE_INSTRUCTIONS.get(language, LANGUAGE_INSTRUCTIONS["auto"])
+        full_system_instruction = f"{BASE_SYSTEM_PROMPT}\n\nLanguage Requirement:\n{lang_rule}"
+        temperature = 0.25
+
+    formatted_history = []
+    for msg in (history or [])[-6:]:
+        role = "user" if msg.get("role") == "user" else "model"
+        cleaned_hist = re.sub(
+            r"<<<FOLLOWUPS>>>.*$", "", msg.get("text", ""), flags=re.DOTALL
+        ).strip()
+        if cleaned_hist:
+            formatted_history.append(
+                types.Content(role=role, parts=[types.Part.from_text(text=cleaned_hist)])
+            )
 
     contents = formatted_history + [
-        types.Content(role="user", parts=[types.Part.from_text(text=augmented_prompt)])
+        types.Content(role="user", parts=[types.Part.from_text(text=user_prompt)])
     ]
-
-    lang_rule = LANGUAGE_INSTRUCTIONS.get(language, LANGUAGE_INSTRUCTIONS["auto"])
-    full_system_instruction = f"{BASE_SYSTEM_PROMPT}\n\nLanguage Requirement:\n{lang_rule}"
 
     full_visible_text = ""
     saved_followups: list[str] = []
@@ -779,7 +884,7 @@ User Message: {question}
 
     try:
         active_model, first_chunk, iterator = _open_stream_with_fallback(
-            contents, full_system_instruction
+            contents, full_system_instruction, temperature=temperature
         )
         yield f"data: {json.dumps({'type': 'meta', 'model': active_model}, ensure_ascii=False)}\n\n"
 
@@ -835,7 +940,7 @@ User Message: {question}
                 if json_match:
                     followups = json.loads(json_match.group(0))
                     if isinstance(followups, list):
-                        saved_followups = followups[:3]
+                        saved_followups = [str(q) for q in followups[:3]]
                         yield f"data: {json.dumps({'type': 'followups', 'questions': saved_followups}, ensure_ascii=False)}\n\n"
             except Exception:
                 pass
@@ -848,7 +953,8 @@ User Message: {question}
             try:
                 elapsed = f"{time.time() - start_time:.1f}s"
                 save_chat_message(
-                    document_id=document_id,
+                    user_id=user_id,
+                    document_id=effective_doc_id,
                     role="model",
                     text=full_visible_text,
                     sources=sources,
@@ -860,20 +966,21 @@ User Message: {question}
                 pass
 
 
-def generate_document_summary(document_id: str, language: str = "auto") -> str:
-    """Synthesize and persist an executive summary from indexed chunks across the document."""
+def generate_document_summary(user_id: str, document_id: str, language: str = "auto") -> str:
+    """Synthesize and persist an executive summary for a user-owned document."""
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 WITH ranked AS (
                     SELECT
-                        page_number,
-                        content,
-                        ROW_NUMBER() OVER (ORDER BY page_number ASC, id ASC) AS rn,
+                        c.page_number,
+                        c.content,
+                        ROW_NUMBER() OVER (ORDER BY c.page_number ASC, c.id ASC) AS rn,
                         COUNT(*) OVER () AS total_cnt
-                    FROM document_chunks
-                    WHERE document_id = %s::uuid
+                    FROM document_chunks c
+                    JOIN documents d ON c.document_id = d.id
+                    WHERE d.user_id = %s::uuid AND c.document_id = %s::uuid
                 )
                 SELECT page_number, content
                 FROM ranked
@@ -892,7 +999,7 @@ def generate_document_summary(document_id: str, language: str = "auto") -> str:
                    )
                 ORDER BY page_number ASC;
                 """,
-                (document_id,),
+                (user_id, document_id),
             )
             rows = cur.fetchall()
 
@@ -940,23 +1047,29 @@ Document Excerpts:
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE documents SET summary = %s WHERE id = %s::uuid;",
-                (summary_text, document_id),
+                "UPDATE documents SET summary = %s WHERE id = %s::uuid AND user_id = %s::uuid;",
+                (summary_text, document_id, user_id),
             )
         conn.commit()
 
     return summary_text
+
+
 def generate_study_kit(
+    user_id: str,
     document_id: str,
     language: str = "auto",
     scope: str = "single",
     topic: str = "",
 ) -> dict:
-    """Generate an interactive 5-question MCQ quiz and 6 flashcards grounded in the document(s)."""
+    """Generate an interactive 5-question MCQ quiz and 6 flashcards grounded in user's document(s)."""
     if topic.strip():
-        rows = retrieve_hybrid_context(document_id, topic.strip(), match_count=8, scope=scope)
+        rows = retrieve_hybrid_context(
+            user_id, document_id, topic.strip(), match_count=8, scope=scope
+        )
     else:
         rows = retrieve_hybrid_context(
+            user_id,
             document_id,
             "أنشئ اختباراً شاملاً وأهم المفاهيم في محتوى الكتاب",
             match_count=8,
@@ -1056,7 +1169,6 @@ Document Excerpts:
     quiz = parsed.get("quiz", [])
     flashcards = parsed.get("flashcards", [])
 
-    # Normalize & validate items
     clean_quiz = []
     for item in quiz[:6]:
         opts = item.get("options", [])
@@ -1089,13 +1201,16 @@ Document Excerpts:
             )
 
     return {"quiz": clean_quiz, "flashcards": clean_cards}
+
+
 def search_exact_phrases(
+    user_id: str,
     document_id: str,
     query: str,
     scope: str = "single",
     limit: int = 40,
 ) -> list[dict]:
-    """Perform fast exact substring/phrase search across a single document or the entire vault."""
+    """Perform fast exact substring/phrase search across user's document or entire user vault."""
     clean_query = query.strip()
     if not clean_query:
         return []
@@ -1121,11 +1236,11 @@ def search_exact_phrases(
                         )::INT AS match_count
                     FROM document_chunks c
                     JOIN documents d ON c.document_id = d.id
-                    WHERE c.content ILIKE %s
+                    WHERE d.user_id = %s::uuid AND c.content ILIKE %s
                     ORDER BY match_count DESC, d.created_at DESC, c.page_number ASC
                     LIMIT %s;
                     """,
-                    (clean_query, clean_query, like_pattern, sql_limit),
+                    (clean_query, clean_query, user_id, like_pattern, sql_limit),
                 )
             else:
                 cur.execute(
@@ -1142,11 +1257,13 @@ def search_exact_phrases(
                         )::INT AS match_count
                     FROM document_chunks c
                     JOIN documents d ON c.document_id = d.id
-                    WHERE c.document_id = %s::uuid AND c.content ILIKE %s
+                    WHERE d.user_id = %s::uuid
+                      AND c.document_id = %s::uuid
+                      AND c.content ILIKE %s
                     ORDER BY c.page_number ASC, c.id ASC
                     LIMIT %s;
                     """,
-                    (clean_query, clean_query, document_id, like_pattern, sql_limit),
+                    (clean_query, clean_query, user_id, document_id, like_pattern, sql_limit),
                 )
             rows = cur.fetchall()
 
@@ -1227,7 +1344,6 @@ def generate_docx_bytes(title: str, markdown_content: str) -> bytes:
     doc = Document()
     is_rtl = bool(re.search(r"[\u0600-\u06FF]", f"{title}\n{markdown_content}"))
 
-    # Title banner
     title_para = doc.add_paragraph()
     _apply_paragraph_direction(title_para, is_rtl)
     title_run = title_para.add_run(title)
@@ -1240,7 +1356,11 @@ def generate_docx_bytes(title: str, markdown_content: str) -> bytes:
 
     sub_para = doc.add_paragraph()
     _apply_paragraph_direction(sub_para, is_rtl)
-    sub_text = "تم التصدير بواسطة FolioMind AI Research Studio" if is_rtl else "Exported via FolioMind AI Research Studio"
+    sub_text = (
+        "تم التصدير بواسطة FolioMind AI Research Studio"
+        if is_rtl
+        else "Exported via FolioMind AI Research Studio"
+    )
     sub_run = sub_para.add_run(sub_text)
     sub_run.font.name = "Arial"
     sub_run.font.size = Pt(9.5)

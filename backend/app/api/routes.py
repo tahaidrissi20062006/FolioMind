@@ -1,40 +1,60 @@
 import os
+import re
 import shutil
 import uuid
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-from app.core.database import get_db_connection
-import re
 from urllib.parse import quote
-
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+from app.core.config import settings
+from app.core.database import get_db_connection
+from app.core.limiter import limiter
+from app.core.security import get_current_user
 from app.services.ingestion import (
-    ingest_pdf_fast,
-    get_job_status,
     cancel_indexing_job,
     cleanup_cancelled_document,
+    get_document_pdf_path,
+    get_job_status,
+    ingest_pdf_fast,
 )
 from app.services.rag_service import (
-    stream_rag_answer,
-    get_chat_history,
     clear_chat_history,
     generate_document_summary,
-    generate_study_kit,
-    search_exact_phrases,
     generate_docx_bytes,
+    generate_study_kit,
+    get_chat_history,
+    search_exact_phrases,
+    stream_rag_answer,
 )
-
 
 router = APIRouter()
 
 
+def _assert_document_owner(document_id: str, user_id: str) -> dict:
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, title, total_pages, summary, created_at
+                FROM documents
+                WHERE id = %s::uuid AND user_id = %s::uuid;
+                """,
+                (document_id, user_id),
+            )
+            doc = cur.fetchone()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found or access denied.")
+    return doc
+
+
 class ChatRequest(BaseModel):
-    document_id: str
+    document_id: str | None = None
     question: str
-    history: list[dict] = []
-    language: str = "auto"
+    history: list[dict] | None = None
+    language: str = "en"
     truncate_from_count: int | None = None
-    scope: str = "single"  # "single" or "all"
+    scope: str = "single"  # "single", "all", or "general"
+
 
 class DocxExportRequest(BaseModel):
     title: str
@@ -43,7 +63,10 @@ class DocxExportRequest(BaseModel):
 
 
 @router.post("/export/docx")
-def export_word_document(req: DocxExportRequest):
+def export_word_document(
+    req: DocxExportRequest,
+    current_user: dict = Depends(get_current_user),
+):
     try:
         docx_bytes = generate_docx_bytes(req.title, req.content)
         safe_ascii = (
@@ -75,11 +98,14 @@ class SummaryRequest(BaseModel):
 
 
 @router.post("/documents/upload")
+@limiter.limit("12/minute")
 def upload_document(
+    request: Request,
     file: UploadFile = File(...),
     language: str = Form("auto"),
+    current_user: dict = Depends(get_current_user),
 ):
-    if not file.filename.lower().endswith(".pdf"):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
     os.makedirs("storage/temp", exist_ok=True)
@@ -89,31 +115,72 @@ def upload_document(
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        return ingest_pdf_fast(temp_path, file.filename, language)
+        max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
+        if os.path.getsize(temp_path) > max_bytes:
+            os.remove(temp_path)
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size ({settings.MAX_UPLOAD_MB} MB).",
+            )
+
+        return ingest_pdf_fast(temp_path, file.filename, current_user["id"], language)
+    except HTTPException:
+        raise
     except Exception as e:
         if os.path.exists(temp_path):
             os.remove(temp_path)
         raise HTTPException(status_code=500, detail=f"Failed to process PDF: {str(e)}")
 
 
+@router.get("/documents/{document_id}/file")
+def get_protected_document_file(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    doc = _assert_document_owner(document_id, current_user["id"])
+    pdf_path = get_document_pdf_path(document_id, current_user["id"])
+    if not pdf_path:
+        raise HTTPException(status_code=404, detail="PDF file missing from storage.")
+
+    return FileResponse(
+        path=pdf_path,
+        media_type="application/pdf",
+        filename=doc["title"] if doc["title"].lower().endswith(".pdf") else f"{doc['title']}.pdf",
+    )
+
+
 @router.get("/documents/{document_id}/status")
-def document_indexing_status(document_id: str):
+def document_indexing_status(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
     return get_job_status(document_id)
 
 
 @router.post("/documents/{document_id}/cancel")
-def cancel_document_indexing(document_id: str):
+def cancel_document_indexing(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
     cancel_indexing_job(document_id)
-    cleanup_cancelled_document(document_id)
+    cleanup_cancelled_document(document_id, current_user["id"])
     return {"status": "cancelled", "message": "Indexing stopped and document removed."}
 
 
 @router.get("/documents")
-def list_documents():
+def list_documents(current_user: dict = Depends(get_current_user)):
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, title, total_pages, created_at FROM documents ORDER BY created_at DESC;"
+                """
+                SELECT id, title, total_pages, created_at
+                FROM documents
+                WHERE user_id = %s::uuid
+                ORDER BY created_at DESC;
+                """,
+                (current_user["id"],),
             )
             docs = cur.fetchall()
             for d in docs:
@@ -123,47 +190,74 @@ def list_documents():
 
 
 @router.get("/documents/{document_id}")
-def get_document(document_id: str):
-    with get_db_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, title, total_pages, summary, created_at FROM documents WHERE id = %s::uuid;",
-                (document_id,),
-            )
-            doc = cur.fetchone()
-            if not doc:
-                raise HTTPException(status_code=404, detail="Document not found.")
-            doc["id"] = str(doc["id"])
-            doc["created_at"] = doc["created_at"].isoformat()
-            doc["job"] = get_job_status(document_id)
-            return doc
+def get_document(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    doc = _assert_document_owner(document_id, current_user["id"])
+    doc["id"] = str(doc["id"])
+    doc["created_at"] = doc["created_at"].isoformat()
+    doc["job"] = get_job_status(document_id)
+    return doc
 
 
 @router.delete("/documents/{document_id}")
-def delete_document(document_id: str):
+def delete_document(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
     cancel_indexing_job(document_id)
-    cleanup_cancelled_document(document_id)
+    cleanup_cancelled_document(document_id, current_user["id"])
     return {"message": "Document and vector indexes deleted successfully."}
 
 
 @router.get("/documents/{document_id}/messages")
-def list_document_messages(document_id: str):
-    return get_chat_history(document_id)
+def list_document_messages(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    return get_chat_history(current_user["id"], document_id)
 
 
 @router.delete("/documents/{document_id}/messages")
-def delete_document_messages(document_id: str):
-    clear_chat_history(document_id)
+def delete_document_messages(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    clear_chat_history(current_user["id"], document_id)
     return {"status": "cleared", "message": "Chat history cleared."}
 
 
+@router.get("/general/messages")
+def list_general_messages(current_user: dict = Depends(get_current_user)):
+    return get_chat_history(current_user["id"], None)
+
+
+@router.delete("/general/messages")
+def delete_general_messages(current_user: dict = Depends(get_current_user)):
+    clear_chat_history(current_user["id"], None)
+    return {"status": "cleared", "message": "General chat history cleared."}
+
+
 @router.post("/documents/{document_id}/summary")
-def regenerate_document_summary(document_id: str, req: SummaryRequest):
+@limiter.limit("10/minute")
+def regenerate_document_summary(
+    request: Request,
+    document_id: str,
+    req: SummaryRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
     try:
-        summary = generate_document_summary(document_id, req.language)
+        summary = generate_document_summary(current_user["id"], document_id, req.language)
         return {"summary": summary}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
 class StudyKitRequest(BaseModel):
     language: str = "auto"
     scope: str = "single"
@@ -171,11 +265,21 @@ class StudyKitRequest(BaseModel):
 
 
 @router.post("/documents/{document_id}/study-kit")
-def create_document_study_kit(document_id: str, req: StudyKitRequest):
+@limiter.limit("10/minute")
+def create_document_study_kit(
+    request: Request,
+    document_id: str,
+    req: StudyKitRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
     try:
-        return generate_study_kit(document_id, req.language, req.scope, req.topic)
+        return generate_study_kit(
+            current_user["id"], document_id, req.language, req.scope, req.topic
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 class ExactSearchRequest(BaseModel):
     query: str
@@ -183,22 +287,39 @@ class ExactSearchRequest(BaseModel):
 
 
 @router.post("/documents/{document_id}/search")
-def search_document_keywords(document_id: str, req: ExactSearchRequest):
+def search_document_keywords(
+    document_id: str,
+    req: ExactSearchRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
     if not req.query.strip():
         return {"results": []}
     try:
-        results = search_exact_phrases(document_id, req.query, req.scope)
+        results = search_exact_phrases(
+            current_user["id"], document_id, req.query, req.scope
+        )
         return {"results": results}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.post("/chat/stream")
-def chat_stream(req: ChatRequest):
+@limiter.limit("30/minute")
+def chat_stream(
+    request: Request,
+    req: ChatRequest,
+    current_user: dict = Depends(get_current_user),
+):
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
+    if req.document_id and req.scope != "general":
+        _assert_document_owner(req.document_id, current_user["id"])
+
     return StreamingResponse(
         stream_rag_answer(
+            current_user["id"],
             req.document_id,
             req.question,
             req.history,
