@@ -348,18 +348,36 @@ export default function App() {
   };
 
   const selectDocument = async (docId: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/documents/${docId}`);
-      if (!res.ok) return;
-      const fullDoc: DocumentItem = await res.json();
-      setSelectedDoc(fullDoc);
-      setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
-      setPdfPage(1);
+  try {
+    const res = await fetch(`${API_BASE}/api/documents/${docId}`);
+    if (!res.ok) return;
+    const fullDoc: DocumentItem = await res.json();
+    setSelectedDoc(fullDoc);
+    setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
+    setPdfPage(1);
+
+    const msgRes = await fetch(`${API_BASE}/api/documents/${docId}/messages`);
+    if (msgRes.ok) {
+      const savedMessages: ChatMessage[] = await msgRes.json();
+      setMessages(savedMessages);
+    } else {
       setMessages([]);
-    } catch (err) {
-      console.error('Error loading document details:', err);
     }
-  };
+  } catch (err) {
+    console.error('Error loading document details:', err);
+  }
+};
+const handleClearChat = async () => {
+  if (!selectedDoc || isStreaming) return;
+  setMessages([]);
+  try {
+    await fetch(`${API_BASE}/api/documents/${selectedDoc.id}/messages`, {
+      method: 'DELETE',
+    });
+  } catch (err) {
+    console.error('Clear chat error:', err);
+  }
+};
 
   const uploadPdfFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf')) {
@@ -526,12 +544,13 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({
+       body: JSON.stringify({
           document_id: selectedDoc.id,
           question,
           history: historyPayload,
           language: lang,
-        }),
+          truncate_from_count: replaceFromIndex !== undefined ? replaceFromIndex : null,
+        }), 
       });
 
       if (!response.body) throw new Error('No stream response from server.');
@@ -922,10 +941,11 @@ export default function App() {
       </aside>
 
       {/* Main Split-Screen Workspace */}
+      {/* Main Split-Screen Workspace */}
       {selectedDoc ? (
-        <main className="relative z-10 flex-1 flex p-3 gap-3 overflow-hidden">
+        <main className="relative z-10 flex-1 min-h-0 flex p-3 gap-3 overflow-hidden">
           {/* Interactive PDF Viewer Card */}
-          <section className="w-1/2 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
+          <section className="w-1/2 min-h-0 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
             <div className="h-14 px-4 border-b border-white/[0.07] flex items-center justify-between bg-white/[0.02]">
               <div className="flex items-center gap-2.5 truncate">
                 <div className="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center shrink-0">
@@ -982,8 +1002,8 @@ export default function App() {
             </div>
           </section>
 
-          {/* AI Research Studio Card */}
-          <section className="w-1/2 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
+         {/* AI Research Studio Card */}
+          <section className="w-1/2 min-h-0 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
             <div className="h-14 px-4 border-b border-white/[0.07] flex items-center justify-between bg-white/[0.02]">
               <div className="flex items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-white/[0.06]">
                 <button
@@ -1013,7 +1033,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 {messages.length > 0 && activeTab === 'chat' && !isStreaming && (
                   <button
-                    onClick={() => setMessages([])}
+                    onClick={handleClearChat}
                     className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition cursor-pointer"
                     title={t.clearChatBtn}
                   >
@@ -1021,7 +1041,6 @@ export default function App() {
                     <span>{t.clearChatBtn}</span>
                   </button>
                 )}
-
                 {backgroundJob?.status === 'indexing' ? (
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-1 rounded-full">
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -1047,7 +1066,7 @@ export default function App() {
               </div>
             ) : (
               <>
-                <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-dot-grid">
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 bg-dot-grid">
                   {messages.length === 0 && (
                     <div className="h-full flex flex-col items-center justify-center text-center px-6">
                       <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-violet-500/20 to-cyan-500/20 border border-white/10 flex items-center justify-center mb-4 shadow-lg">

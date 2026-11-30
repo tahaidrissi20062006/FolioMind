@@ -12,7 +12,11 @@ from app.services.ingestion import (
     cancel_indexing_job,
     cleanup_cancelled_document,
 )
-from app.services.rag_service import stream_rag_answer
+from app.services.rag_service import (
+    stream_rag_answer,
+    get_chat_history,
+    clear_chat_history,
+)
 
 router = APIRouter()
 
@@ -22,6 +26,7 @@ class ChatRequest(BaseModel):
     question: str
     history: list[dict] = []
     language: str = "auto"
+    truncate_from_count: int | None = None
 
 
 @router.post("/documents/upload")
@@ -96,12 +101,29 @@ def delete_document(document_id: str):
     return {"message": "Document and vector indexes deleted successfully."}
 
 
+@router.get("/documents/{document_id}/messages")
+def list_document_messages(document_id: str):
+    return get_chat_history(document_id)
+
+
+@router.delete("/documents/{document_id}/messages")
+def delete_document_messages(document_id: str):
+    clear_chat_history(document_id)
+    return {"status": "cleared", "message": "Chat history cleared."}
+
+
 @router.post("/chat/stream")
 def chat_stream(req: ChatRequest):
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     return StreamingResponse(
-        stream_rag_answer(req.document_id, req.question, req.history, req.language),
+        stream_rag_answer(
+            req.document_id,
+            req.question,
+            req.history,
+            req.language,
+            req.truncate_from_count,
+        ),
         media_type="text/event-stream",
     )

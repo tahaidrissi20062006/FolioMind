@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Generator
 from google import genai
@@ -51,6 +52,90 @@ Core Behavioral & Grounding Rules:
 4. Dynamic Follow-ups: At the very end of your response, on a new line, append exactly this tag followed by a valid JSON array of 3 concise, insightful follow-up questions in the same language as your response:
 <<<FOLLOWUPS>>>["Question 1?", "Question 2?", "Question 3?"]
 """
+
+
+def save_chat_message(
+    document_id: str,
+    role: str,
+    text: str,
+    sources: list | None = None,
+    followups: list | None = None,
+    model_used: str | None = None,
+    response_time: str | None = None,
+) -> None:
+    """Persist a single chat turn in PostgreSQL."""
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO chat_messages (
+                    document_id, role, text, sources, followups, model_used, response_time
+                )
+                VALUES (%s::uuid, %s, %s, %s::jsonb, %s::jsonb, %s, %s);
+                """,
+                (
+                    document_id,
+                    role,
+                    text,
+                    json.dumps(sources or [], ensure_ascii=False),
+                    json.dumps(followups or [], ensure_ascii=False),
+                    model_used,
+                    response_time,
+                ),
+            )
+        conn.commit()
+
+
+def truncate_chat_history(document_id: str, keep_count: int) -> None:
+    """Delete messages beyond keep_count when retrying an earlier prompt."""
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM chat_messages
+                WHERE id IN (
+                    SELECT id FROM chat_messages
+                    WHERE document_id = %s::uuid
+                    ORDER BY id ASC
+                    OFFSET %s
+                );
+                """,
+                (document_id, max(0, keep_count)),
+            )
+        conn.commit()
+
+
+def get_chat_history(document_id: str) -> list[dict]:
+    """Fetch full ordered chat history for a document."""
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    role,
+                    text,
+                    sources,
+                    followups,
+                    model_used AS "modelUsed",
+                    response_time AS "responseTime"
+                FROM chat_messages
+                WHERE document_id = %s::uuid
+                ORDER BY id ASC;
+                """,
+                (document_id,),
+            )
+            return cur.fetchall()
+
+
+def clear_chat_history(document_id: str) -> None:
+    """Delete all saved chat messages for a document."""
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM chat_messages WHERE document_id = %s::uuid;",
+                (document_id,),
+            )
+        conn.commit()
 
 
 def get_candidate_models() -> list[str]:
@@ -256,9 +341,19 @@ def _open_stream_with_fallback(contents: list, system_instruction: str):
 
 
 def stream_rag_answer(
-    document_id: str, question: str, history: list[dict], language: str = "auto"
+    document_id: str,
+    question: str,
+    history: list[dict],
+    language: str = "auto",
+    truncate_from_count: int | None = None,
 ) -> Generator[str, None, None]:
-    """Stream grounded RAG responses via SSE with model failover and dynamic follow-up extraction."""
+    """Stream grounded RAG responses via SSE and persist conversation turns in PostgreSQL."""
+    if truncate_from_count is not None:
+        truncate_chat_history(document_id, truncate_from_count)
+
+    save_chat_message(document_id, "user", question)
+    start_time = time.time()
+
     chunks = retrieve_hybrid_context(document_id, question, match_count=6)
     if not chunks:
         wait_msg = (
@@ -266,6 +361,7 @@ def stream_rag_answer(
             if language == "ar"
             else "Vision OCR is currently extracting text from the first pages of this scanned PDF. Please wait a few seconds and retry."
         )
+        save_chat_message(document_id, "model", wait_msg)
         yield f"data: {json.dumps({'type': 'token', 'text': wait_msg}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
         return
@@ -308,6 +404,10 @@ User Message: {question}
     lang_rule = LANGUAGE_INSTRUCTIONS.get(language, LANGUAGE_INSTRUCTIONS["auto"])
     full_system_instruction = f"{BASE_SYSTEM_PROMPT}\n\nLanguage Requirement:\n{lang_rule}"
 
+    full_visible_text = ""
+    saved_followups: list[str] = []
+    active_model: str | None = None
+
     try:
         active_model, first_chunk, iterator = _open_stream_with_fallback(
             contents, full_system_instruction
@@ -319,7 +419,7 @@ User Message: {question}
         in_followups = False
 
         def handle_text_piece(piece: str):
-            nonlocal pending_buffer, in_followups
+            nonlocal pending_buffer, in_followups, full_visible_text
             if not piece:
                 return []
             events = []
@@ -331,6 +431,7 @@ User Message: {question}
             if marker in pending_buffer:
                 visible_part, followup_part = pending_buffer.split(marker, 1)
                 if visible_part:
+                    full_visible_text += visible_part
                     events.append(
                         f"data: {json.dumps({'type': 'token', 'text': visible_part}, ensure_ascii=False)}\n\n"
                     )
@@ -340,6 +441,7 @@ User Message: {question}
                 safe_len = len(pending_buffer) - len(marker)
                 to_emit = pending_buffer[:safe_len]
                 pending_buffer = pending_buffer[safe_len:]
+                full_visible_text += to_emit
                 events.append(
                     f"data: {json.dumps({'type': 'token', 'text': to_emit}, ensure_ascii=False)}\n\n"
                 )
@@ -355,6 +457,7 @@ User Message: {question}
                     yield ev
 
         if not in_followups and pending_buffer:
+            full_visible_text += pending_buffer
             yield f"data: {json.dumps({'type': 'token', 'text': pending_buffer}, ensure_ascii=False)}\n\n"
         elif in_followups and pending_buffer.strip():
             try:
@@ -363,10 +466,26 @@ User Message: {question}
                 if json_match:
                     followups = json.loads(json_match.group(0))
                     if isinstance(followups, list):
-                        yield f"data: {json.dumps({'type': 'followups', 'questions': followups[:3]}, ensure_ascii=False)}\n\n"
+                        saved_followups = followups[:3]
+                        yield f"data: {json.dumps({'type': 'followups', 'questions': saved_followups}, ensure_ascii=False)}\n\n"
             except Exception:
                 pass
 
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
     except Exception as e:
         yield f"data: {json.dumps({'type': 'error', 'message': str(e)}, ensure_ascii=False)}\n\n"
+    finally:
+        if full_visible_text.strip():
+            try:
+                elapsed = f"{time.time() - start_time:.1f}s"
+                save_chat_message(
+                    document_id=document_id,
+                    role="model",
+                    text=full_visible_text,
+                    sources=sources,
+                    followups=saved_followups,
+                    model_used=active_model,
+                    response_time=elapsed,
+                )
+            except Exception:
+                pass
