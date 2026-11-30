@@ -34,6 +34,7 @@ export interface TranslationSchema {
   tabStudy: string;
   tabSearch: string;
   tabMindMap: string;
+  tabCompare: string;
   mindMapTitle: string;
   mindMapDesc: string;
   mindMapGenerateBtn: string;
@@ -41,6 +42,14 @@ export interface TranslationSchema {
   mindMapTopicPlaceholder: string;
   mindMapExpandAll: string;
   mindMapCollapseAll: string;
+  compareTitle: string;
+  compareDesc: string;
+  compareBtn: string;
+  compareGeneratingBtn: string;
+  compareQueryPlaceholder: string;
+  compareSideAPlaceholder: string;
+  compareSideBPlaceholder: string;
+  evidenceMatrixTitle: string;
   noSummary: string;
   emptyChatTitle: string;
   emptyChatDesc: string;
@@ -118,6 +127,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabStudy: 'Quiz',
     tabSearch: 'Find',
     tabMindMap: 'Map',
+    tabCompare: 'Compare',
     mindMapTitle: 'Interactive Knowledge Map',
     mindMapDesc: 'Visualize core themes, subtopics, and jump directly to cited pages.',
     mindMapGenerateBtn: 'Generate Map',
@@ -125,6 +135,14 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     mindMapTopicPlaceholder: 'Optional topic focus (leave empty for full document)...',
     mindMapExpandAll: 'Expand All',
     mindMapCollapseAll: 'Collapse',
+    compareTitle: 'Comparative Analysis & Evidence Matrix',
+    compareDesc: 'Compare concepts or sources side-by-side with page-cited evidence rows.',
+    compareBtn: 'Run Comparison',
+    compareGeneratingBtn: 'Analyzing Sources...',
+    compareQueryPlaceholder: 'Topic or question to compare (e.g. sincerity, repentance, prayer)...',
+    compareSideAPlaceholder: 'Side A / Source A (optional)',
+    compareSideBPlaceholder: 'Side B / Source B (optional)',
+    evidenceMatrixTitle: 'Cited Evidence Matrix',
     noSummary: 'No executive summary available for this document.',
     emptyChatTitle: 'Interrogate Your Knowledge Vault',
     emptyChatDesc:
@@ -156,7 +174,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'Drop your PDF here, or click to browse',
     dropzoneSub: 'Instant loading for 30 to 5,000+ page PDFs in English, French & Arabic',
     openGeneralChatBtn: 'Or start chatting with General AI immediately',
-    features: ['Interactive AI Mind Maps', 'Folders & Multi-Session Chats', 'PDF & Web URL Ingestion'],
+    features: ['Comparative Evidence Matrix', 'Interactive AI Mind Maps', 'PDF & Web URL Ingestion'],
     jumpTooltip: 'Jump to page',
     copyTooltip: 'Copy response',
     auth: {
@@ -211,6 +229,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabStudy: 'Quiz',
     tabSearch: 'Recherche',
     tabMindMap: 'Carte',
+    tabCompare: 'Comparer',
     mindMapTitle: 'Carte Mentale Interactive',
     mindMapDesc: 'Visualisez les thèmes clés, sous-concepts et accédez directement aux pages citées.',
     mindMapGenerateBtn: 'Générer la carte',
@@ -218,6 +237,14 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     mindMapTopicPlaceholder: 'Sujet précis (laisser vide pour tout le document)...',
     mindMapExpandAll: 'Tout déplier',
     mindMapCollapseAll: 'Replier',
+    compareTitle: 'Analyse Comparative & Matrice de Preuves',
+    compareDesc: 'Comparez notions ou sources côte à côte avec citations de pages vérifiables.',
+    compareBtn: 'Comparer',
+    compareGeneratingBtn: 'Analyse en cours...',
+    compareQueryPlaceholder: 'Sujet ou question à comparer (ex. sincérité, repentir, prière)...',
+    compareSideAPlaceholder: 'Volet A / Source A (optionnel)',
+    compareSideBPlaceholder: 'Volet B / Source B (optionnel)',
+    evidenceMatrixTitle: 'Matrice des Preuves Citées',
     noSummary: 'Aucune synthèse disponible pour ce document.',
     emptyChatTitle: 'Interrogez votre bibliothèque',
     emptyChatDesc:
@@ -249,7 +276,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'Glissez votre PDF ici, ou cliquez pour parcourir',
     dropzoneSub: 'Ouverture instantanée (30 à 5 000+ pages) en Français, Anglais et Arabe',
     openGeneralChatBtn: 'Ou discuter directement avec l’IA Générale',
-    features: ['Cartes Mentales Interactives', 'Dossiers & Sessions Multiples', 'PDF & Articles Web (URL)'],
+    features: ['Matrice Comparative de Preuves', 'Cartes Mentales Interactives', 'PDF & Articles Web (URL)'],
     jumpTooltip: 'Aller à la page',
     copyTooltip: 'Copier la réponse',
     auth: {
@@ -304,6 +331,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabStudy: 'الاختبار',
     tabSearch: 'البحث',
     tabMindMap: 'الخريطة',
+    tabCompare: 'المقارنة',
     mindMapTitle: 'الخريطة الذهنية التفاعلية',
     mindMapDesc: 'استكشف محاور الكتاب وفروعه بصرياً وانتقل بنقرة واحدة إلى الصفحة الموثّقة.',
     mindMapGenerateBtn: 'توليد الخريطة',
@@ -311,6 +339,14 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     mindMapTopicPlaceholder: 'موضوع محدد اختياري (اتركه فارغاً لكامل الكتاب)...',
     mindMapExpandAll: 'توسيع الكل',
     mindMapCollapseAll: 'طيّ الكل',
+    compareTitle: 'المقارنة ومصفوفة الأدلة',
+    compareDesc: 'قارن بين المفاهيم أو المصادر في جدول منظم مع مصفوفة أدلة وأرقام صفحات للانتقال المباشر.',
+    compareBtn: 'إجراء المقارنة',
+    compareGeneratingBtn: 'جاري تحليل المصادر...',
+    compareQueryPlaceholder: 'موضوع أو إشكالية المقارنة (مثل: الإخلاص، التوبة، أثر الذنوب)...',
+    compareSideAPlaceholder: 'الطرف الأول / مصدر أ (اختياري)',
+    compareSideBPlaceholder: 'الطرف الثاني / مصدر ب (اختياري)',
+    evidenceMatrixTitle: 'مصفوفة الأدلة والاقتباسات الموثّقة',
     noSummary: 'لا يتوفر ملخص تنفيذي لهذا المستند.',
     emptyChatTitle: 'حاور خزنة معرفتك أو اسأل المساعد العام',
     emptyChatDesc:
@@ -342,7 +378,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'اسحب ملف PDF وأفلته هنا، أو انقر للاختيار',
     dropzoneSub: 'فتح فوري للملفات من 30 إلى 5000+ صفحة بالعربية والفرنسية والإنجليزية',
     openGeneralChatBtn: 'أو ابدأ محادثة حرة مع المساعد العام فوراً بدون رفع ملف',
-    features: ['خرائط ذهنية تفاعلية', 'مجلدات وجلسات محادثة متعددة', 'فهرسة PDF وروابط الويب'],
+    features: ['مقارنة المصادر ومصفوفة الأدلة', 'خرائط ذهنية تفاعلية', 'فهرسة PDF وروابط الويب'],
     jumpTooltip: 'الانتقال إلى الصفحة',
     copyTooltip: 'نسخ الإجابة',
     auth: {

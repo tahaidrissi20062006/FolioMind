@@ -9,12 +9,14 @@ import {
   Loader2,
   MessageSquare,
   Network,
+  Scale,
   Search,
 } from 'lucide-react';
 import type {
   ActiveTab,
   ChatMessage,
   ChatSessionItem,
+  ComparisonResult,
   DocumentItem,
   ExactSearchResult,
   FlashcardItem,
@@ -39,6 +41,7 @@ import { SummaryTab } from './components/tabs/SummaryTab';
 import { StudyTab } from './components/tabs/StudyTab';
 import { SearchTab } from './components/tabs/SearchTab';
 import { MindMapTab } from './components/tabs/MindMapTab';
+import { CompareTab } from './components/tabs/CompareTab';
 import {
   buildFullChatMarkdown,
   downloadMarkdownFile,
@@ -104,6 +107,13 @@ function WorkspaceApp() {
   const [mindMapTopic, setMindMapTopic] = useState('');
   const [isGeneratingMindMap, setIsGeneratingMindMap] = useState(false);
 
+  // Comparative Analysis & Evidence Matrix State
+  const [compareQuery, setCompareQuery] = useState('');
+  const [targetA, setTargetA] = useState('');
+  const [targetB, setTargetB] = useState('');
+  const [comparisonResult, setComparisonResult] = useState<ComparisonResult | null>(null);
+  const [isComparing, setIsComparing] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -122,6 +132,7 @@ function WorkspaceApp() {
       setActiveSessionId(null);
       setMessages([]);
       setMindMapTree(null);
+      setComparisonResult(null);
       setStandaloneGeneralMode(false);
     }
   }, [user?.id]);
@@ -386,6 +397,7 @@ function WorkspaceApp() {
       setExactResults([]);
       setLastSearchedTerm('');
       setMindMapTree(null);
+      setComparisonResult(null);
 
       await Promise.all([
         loadSessionsForContext(docId),
@@ -536,6 +548,35 @@ function WorkspaceApp() {
     }
   };
 
+  const handleRunComparison = async () => {
+    if (!selectedDoc || !compareQuery.trim() || isComparing) return;
+    setIsComparing(true);
+    try {
+      const effectiveScope = searchScope === 'single' ? 'single' : 'all';
+      const res = await apiFetch(`/api/documents/${selectedDoc.id}/compare`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: compareQuery.trim(),
+          target_a: targetA.trim(),
+          target_b: targetB.trim(),
+          language: lang,
+          scope: effectiveScope,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.detail || 'Failed to run comparison');
+      }
+      const data: { comparison: ComparisonResult } = await res.json();
+      setComparisonResult(data.comparison);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Error generating comparison.');
+    } finally {
+      setIsComparing(false);
+    }
+  };
+
   const handleRunExactSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!selectedDoc || !keywordQuery.trim() || isSearchingKeywords) return;
@@ -610,6 +651,7 @@ function WorkspaceApp() {
       setFlashcards([]);
       setExactResults([]);
       setMindMapTree(null);
+      setComparisonResult(null);
       setActiveTab('chat');
       await loadSessionsForContext(newDoc.id);
     } catch (err: unknown) {
@@ -656,6 +698,7 @@ function WorkspaceApp() {
       setFlashcards([]);
       setExactResults([]);
       setMindMapTree(null);
+      setComparisonResult(null);
       setActiveTab('chat');
       await loadSessionsForContext(newDoc.id);
       return true;
@@ -711,6 +754,7 @@ function WorkspaceApp() {
           setSelectedDoc(null);
           setMessages([]);
           setMindMapTree(null);
+          setComparisonResult(null);
         }
       }
     } catch (err) {
@@ -952,6 +996,17 @@ function WorkspaceApp() {
                   <span>{t.tabMindMap}</span>
                 </button>
                 <button
+                  onClick={() => setActiveTab('compare')}
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                    activeTab === 'compare'
+                      ? 'bg-gradient-to-r from-amber-500 to-violet-600 text-white shadow-md shadow-amber-500/20'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Scale className="w-3.5 h-3.5" />
+                  <span>{t.tabCompare}</span>
+                </button>
+                <button
                   onClick={() => setActiveTab('study')}
                   className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'study'
@@ -1037,7 +1092,26 @@ function WorkspaceApp() {
               </div>
             </div>
 
-            {activeTab === 'mindmap' ? (
+            {activeTab === 'compare' ? (
+              <CompareTab
+                t={t}
+                lang={lang}
+                selectedDoc={selectedDoc}
+                searchScope={searchScope}
+                setSearchScope={setSearchScope}
+                compareQuery={compareQuery}
+                setCompareQuery={setCompareQuery}
+                targetA={targetA}
+                setTargetA={setTargetA}
+                targetB={targetB}
+                setTargetB={setTargetB}
+                comparisonResult={comparisonResult}
+                isComparing={isComparing}
+                findDocByTitle={findDocByTitle}
+                onRunComparison={handleRunComparison}
+                onJumpToDocumentAndPage={jumpToDocumentAndPage}
+              />
+            ) : activeTab === 'mindmap' ? (
               <MindMapTab
                 t={t}
                 lang={lang}

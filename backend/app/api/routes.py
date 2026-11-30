@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.database import get_db_connection
 from app.core.limiter import limiter
 from app.core.security import get_current_user
+from app.services.comparison_service import generate_comparative_analysis
 from app.services.ingestion import (
     cancel_indexing_job,
     cleanup_cancelled_document,
@@ -263,7 +264,40 @@ def build_document_mindmap(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# ==================== COMPARATIVE ANALYSIS ENDPOINT ====================
 
+class CompareRequest(BaseModel):
+    query: str
+    target_a: str = ""
+    target_b: str = ""
+    language: str = "auto"
+    scope: str = "all"
+
+
+@router.post("/documents/{document_id}/compare")
+@limiter.limit("10/minute")
+def compare_vault_concepts(
+    request: Request,
+    document_id: str,
+    req: CompareRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    try:
+        result = generate_comparative_analysis(
+            current_user["id"],
+            document_id,
+            req.query,
+            req.target_a,
+            req.target_b,
+            req.language,
+            req.scope,
+        )
+        return {"comparison": result}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 # ==================== CORE RAG, DOCUMENTS & EXPORT ====================
 
 class ChatRequest(BaseModel):

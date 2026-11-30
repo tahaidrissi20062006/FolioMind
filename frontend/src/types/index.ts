@@ -1,6 +1,6 @@
 export type LangCode = 'en' | 'fr' | 'ar';
 export type SearchScope = 'single' | 'all' | 'general';
-export type ActiveTab = 'chat' | 'summary' | 'study' | 'search' | 'mindmap';
+export type ActiveTab = 'chat' | 'summary' | 'study' | 'search' | 'mindmap' | 'compare';
 
 export interface User {
   id: string;
@@ -120,4 +120,32 @@ export interface SavedMindMap {
   topic: string;
   language: string;
   created_at?: string | null;
+}
+
+export interface ComparisonRow {
+  id: string;
+  dimension: string;
+  item_a_summary: string;
+  doc_a: string;
+  page_a: number;
+  item_b_summary: string;
+  doc_b: string;
+  page_b: number;
+  synthesis: string;
+}
+
+export interface EvidenceItem {
+  id: string;
+  claim: string;
+  quote: string;
+  document_title: string;
+  page_number: number;
+  stance: 'supporting' | 'contrasting' | 'nuance';
+}
+
+export interface ComparisonResult {
+  title: string;
+  overview: string;
+  comparison_rows: ComparisonRow[];
+  evidence_items: EvidenceItem[];
 }
