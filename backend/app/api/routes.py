@@ -16,6 +16,7 @@ from app.services.rag_service import (
     stream_rag_answer,
     get_chat_history,
     clear_chat_history,
+    generate_document_summary,
 )
 
 router = APIRouter()
@@ -110,6 +111,17 @@ def list_document_messages(document_id: str):
 def delete_document_messages(document_id: str):
     clear_chat_history(document_id)
     return {"status": "cleared", "message": "Chat history cleared."}
+class SummaryRequest(BaseModel):
+    language: str = "auto"
+
+
+@router.post("/documents/{document_id}/summary")
+def regenerate_document_summary(document_id: str, req: SummaryRequest):
+    try:
+        summary = generate_document_summary(document_id, req.language)
+        return {"summary": summary}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/chat/stream")

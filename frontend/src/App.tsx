@@ -267,8 +267,15 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
 }
 
 export default function App() {
-  const [lang, setLang] = useState<LangCode>('en');
+  const [lang, setLang] = useState<LangCode>(() => {
+    const saved = localStorage.getItem('foliomind_lang');
+    return saved === 'en' || saved === 'fr' || saved === 'ar' ? saved : 'en';
+  });
   const t = TRANSLATIONS[lang];
+
+  useEffect(() => {
+    localStorage.setItem('foliomind_lang', lang);
+  }, [lang]);;
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
@@ -276,6 +283,7 @@ export default function App() {
   const [pdfPage, setPdfPage] = useState<number>(1);
 
   const [isUploading, setIsUploading] = useState(false);
+  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
   const [backgroundJob, setBackgroundJob] = useState<JobStatus | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -377,6 +385,25 @@ export default function App() {
       });
     } catch (err) {
       console.error('Clear chat error:', err);
+    }
+  };
+  const handleRegenerateSummary = async () => {
+    if (!selectedDoc || isGeneratingSummary) return;
+    setIsGeneratingSummary(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/documents/${selectedDoc.id}/summary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: lang }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedDoc((prev) => (prev ? { ...prev, summary: data.summary } : prev));
+      }
+    } catch (err) {
+      console.error('Summary generation error:', err);
+    } finally {
+      setIsGeneratingSummary(false);
     }
   };
 
@@ -523,6 +550,62 @@ export default function App() {
       .join('\n\n---\n\n');
     const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
     downloadMarkdownFile(`${cleanName}-chat.md`, header + body);
+  };
+  const exportAsPdf = (title: string, markdownContent: string) => {
+    const isArabic = /[\u0600-\u06FF]/.test(markdownContent);
+    const escapeHtml = (str: string) =>
+      str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    const htmlBody = escapeHtml(markdownContent)
+      .replace(/^### (.*)$/gm, '<h3>$1</h3>')
+      .replace(/^## (.*)$/gm, '<h2>$1</h2>')
+      .replace(/^# (.*)$/gm, '<h1>$1</h1>')
+      .replace(/^---$/gm, '<hr />')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/^[-*•]\s+(.*)$/gm, '<li>$1</li>')
+      .replace(/\n/g, '<br />');
+
+    const printWindow = window.open('', '_blank', 'width=900,height=700');
+    if (!printWindow) {
+      alert(lang === 'ar' ? 'يرجى السماح بالنوافذ المنبثقة لتصدير PDF.' : 'Please allow pop-ups to export PDF.');
+      return;
+    }
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html dir="${isArabic ? 'rtl' : 'ltr'}" lang="${isArabic ? 'ar' : 'en'}">
+      <head>
+        <meta charset="utf-8" />
+        <title>${escapeHtml(title)}</title>
+        <style>
+          body {
+            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+            line-height: 1.75;
+            color: #1e293b;
+            max-width: 800px;
+            margin: 32px auto;
+            padding: 0 24px;
+            font-size: 14px;
+          }
+          h1 { font-size: 20px; border-bottom: 2px solid #4f46e5; padding-bottom: 8px; color: #0f172a; }
+          h2 { font-size: 17px; color: #312e81; margin-top: 22px; }
+          h3 { font-size: 15px; color: #0369a1; margin-top: 16px; }
+          hr { border: none; border-top: 1px solid #cbd5e1; margin: 18px 0; }
+          li { margin-bottom: 6px; }
+          strong { color: #0f172a; }
+          @media print { body { margin: 16px; } }
+        </style>
+      </head>
+      <body>
+        <h1>${escapeHtml(title)}</h1>
+        <div>${htmlBody}</div>
+        <script>
+          window.onload = () => { window.print(); };
+        </script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
   };
 
   const handleStopStreaming = () => {
@@ -1059,10 +1142,27 @@ export default function App() {
                     <button
                       onClick={handleExportChat}
                       className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-white px-2.5 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 transition cursor-pointer"
-                      title="Export conversation"
+                      title="Export conversation (.md)"
                     >
                       <Download className="w-3 h-3" />
                       <span>{lang === 'ar' ? 'تصدير' : 'Export'}</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        const content = messages
+                          .map((m) =>
+                            m.role === 'user'
+                              ? `### السؤال\n${m.text}`
+                              : `### FolioMind AI\n${m.text}`
+                          )
+                          .join('\n\n---\n\n');
+                        exportAsPdf(selectedDoc.title, content);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] text-violet-300 hover:text-white px-2.5 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 transition cursor-pointer"
+                      title="Export conversation as PDF"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>PDF</span>
                     </button>
                     <button
                       onClick={handleClearChat}
@@ -1095,20 +1195,49 @@ export default function App() {
                   dir="auto"
                   className="leading-relaxed text-sm text-slate-200 bg-[#0E111B]/90 p-6 rounded-2xl border border-white/[0.08] shadow-xl"
                 >
-                  {selectedDoc.summary && (
-                    <div className="flex justify-end mb-4 pb-3 border-b border-white/[0.07]">
-                      <button
-                        onClick={() => {
-                          const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
-                          downloadMarkdownFile(`${cleanName}-summary.md`, selectedDoc.summary || '');
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 hover:text-white transition cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'تحميل الملخص (.md)' : 'Download Brief (.md)'}</span>
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap justify-end gap-2 mb-4 pb-3 border-b border-white/[0.07]">
+                    <button
+                      onClick={handleRegenerateSummary}
+                      disabled={isGeneratingSummary}
+                      className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 border border-emerald-500/30 text-emerald-300 hover:text-white transition cursor-pointer"
+                    >
+                      {isGeneratingSummary ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isGeneratingSummary
+                          ? lang === 'ar'
+                            ? 'جاري التوليد...'
+                            : 'Generating...'
+                          : lang === 'ar'
+                          ? 'توليد / تحديث الملخص'
+                          : 'Generate / Refresh Brief'}
+                      </span>
+                    </button>
+                    {selectedDoc.summary && (
+                      <>
+                        <button
+                          onClick={() => {
+                            const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
+                            downloadMarkdownFile(`${cleanName}-summary.md`, selectedDoc.summary || '');
+                          }}
+                          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 hover:text-white transition cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تحميل الملخص (.md)' : 'Download Brief (.md)'}</span>
+                        </button>
+                        <button
+                          onClick={() => exportAsPdf(`${selectedDoc.title} - Summary`, selectedDoc.summary || '')}
+                          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 hover:text-white transition cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>PDF</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
                   {selectedDoc.summary ? renderRichMarkdown(selectedDoc.summary) : t.noSummary}
                 </div>
               </div>
@@ -1204,6 +1333,14 @@ export default function App() {
                                   >
                                     <Download className="w-3 h-3" />
                                     <span>{lang === 'ar' ? 'تحميل' : 'Download'}</span>
+                                  </button>
+                                  <button
+                                    onClick={() => exportAsPdf(selectedDoc?.title || 'FolioMind', msg.text)}
+                                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-violet-300 transition cursor-pointer"
+                                    title="Export response as PDF"
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                    <span>PDF</span>
                                   </button>
                                 </div>
                               </div>

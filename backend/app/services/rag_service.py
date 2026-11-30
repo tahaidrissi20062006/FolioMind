@@ -689,5 +689,94 @@ User Message: {question}
                     model_used=active_model,
                     response_time=elapsed,
                 )
+                
             except Exception:
                 pass
+
+
+def generate_document_summary(document_id: str, language: str = "auto") -> str:
+    """Synthesize and persist an executive summary from indexed chunks across the document."""
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                WITH ranked AS (
+                    SELECT
+                        page_number,
+                        content,
+                        ROW_NUMBER() OVER (ORDER BY page_number ASC, id ASC) AS rn,
+                        COUNT(*) OVER () AS total_cnt
+                    FROM document_chunks
+                    WHERE document_id = %s::uuid
+                )
+                SELECT page_number, content
+                FROM ranked
+                WHERE total_cnt <= 10
+                    OR rn IN (
+                    1,
+                    GREATEST(1, total_cnt / 9),
+                    GREATEST(1, (total_cnt * 2) / 9),
+                    GREATEST(1, (total_cnt * 3) / 9),
+                    GREATEST(1, (total_cnt * 4) / 9),
+                    GREATEST(1, (total_cnt * 5) / 9),
+                    GREATEST(1, (total_cnt * 6) / 9),
+                    GREATEST(1, (total_cnt * 7) / 9),
+                    GREATEST(1, (total_cnt * 8) / 9),
+                    total_cnt
+                )
+                ORDER BY page_number ASC;
+                """,
+                (document_id,),
+            )
+            rows = cur.fetchall()
+
+    if not rows:
+        return (
+            "لا توجد نصوص مفهرسة بعد لهذا المستند. انتظر اكتمال الاستخراج ثم أعد المحاولة."
+            if language == "ar"
+            else "No indexed text is available yet for this document."
+        )
+
+    excerpts = "\n\n---\n\n".join(
+        [f"[Page {r['page_number']}]\n{r['content']}" for r in rows]
+    )
+    lang_rule = LANGUAGE_INSTRUCTIONS.get(language, LANGUAGE_INSTRUCTIONS["auto"])
+    prompt = f"""
+Create a comprehensive, well-structured Executive Brief of this document based on the excerpts below.
+Include:
+1. Core Subject & Purpose
+2. Key Themes / Chapters Overview (with exact page citations)
+3. Principal Takeaways & Conclusions
+
+Language & Citation Requirement:
+{lang_rule}
+
+Document Excerpts:
+{excerpts}
+"""
+    summary_text = ""
+    for model_name in get_candidate_models():
+        try:
+            res = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.25),
+            )
+            if res.text and res.text.strip():
+                summary_text = res.text.strip()
+                break
+        except Exception:
+            continue
+
+    if not summary_text:
+        raise RuntimeError("Failed to generate executive summary.")
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE documents SET summary = %s WHERE id = %s::uuid;",
+                (summary_text, document_id),
+            )
+        conn.commit()
+
+    return summary_text
