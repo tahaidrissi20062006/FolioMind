@@ -4,9 +4,73 @@ import re
 from google import genai
 from google.genai import types
 from app.core.config import settings
+from app.core.database import get_db_connection
 from app.services.gemini_client import get_candidate_models
 from app.services.retrieval_service import retrieve_hybrid_context
 from app.services.study_service import LANGUAGE_INSTRUCTIONS
+
+
+def _norm_title(text: str) -> str:
+    cleaned = re.sub(r"\.pdf$", "", text.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"[_\-\.\(\)]+", " ", cleaned)
+    cleaned = re.sub(r"[أإآ]", "ا", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+def _match_user_document_by_name(user_id: str, side_text: str) -> str | None:
+    needle = _norm_title(side_text)
+    if len(needle) < 3:
+        return None
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, title
+                FROM documents
+                WHERE user_id = %s::uuid;
+                """,
+                (user_id,),
+            )
+            docs = cur.fetchall()
+
+    needle_tokens = [tok for tok in needle.split() if len(tok) >= 2]
+    for d in docs:
+        haystack = _norm_title(str(d["title"]))
+        if needle == haystack or needle in haystack or haystack in needle:
+            return str(d["id"])
+        if needle_tokens and all(tok in haystack for tok in needle_tokens):
+            return str(d["id"])
+    return None
+
+
+def _interleave_by_document(chunks: list[dict], limit: int) -> list[dict]:
+    seen: set[tuple[str, int, str]] = set()
+    buckets: dict[str, list[dict]] = {}
+
+    for c in chunks:
+        doc_key = str(c.get("document_title") or "")
+        page_key = int(c.get("page_number") or 0)
+        snippet_key = str(c.get("content") or "")[:80]
+        sig = (doc_key, page_key, snippet_key)
+        if sig in seen:
+            continue
+        seen.add(sig)
+        buckets.setdefault(doc_key, []).append(c)
+
+    balanced: list[dict] = []
+    doc_lists = list(buckets.values())
+    idx = 0
+    while len(balanced) < limit and doc_lists:
+        progressed = False
+        for lst in doc_lists:
+            if idx < len(lst) and len(balanced) < limit:
+                balanced.append(lst[idx])
+                progressed = True
+        if not progressed:
+            break
+        idx += 1
+    return balanced
 
 
 def _normalize_comparison(raw: dict, query: str) -> dict:
@@ -93,14 +157,48 @@ def generate_comparative_analysis(
         raise ValueError("Comparison topic or question cannot be empty.")
 
     clean_scope = "single" if scope == "single" else "all"
-    search_prompt = " ".join([clean_query, target_a.strip(), target_b.strip()]).strip()
+    side_a = target_a.strip()
+    side_b = target_b.strip()
 
-    chunks = retrieve_hybrid_context(
-        user_id=user_id,
-        document_id=document_id,
-        question=search_prompt,
-        match_count=16 if clean_scope == "all" else 12,
-        scope=clean_scope,
+    collected_chunks: list[dict] = []
+
+    if clean_scope == "all" and (side_a or side_b):
+        doc_a_id = _match_user_document_by_name(user_id, side_a) if side_a else None
+        doc_b_id = _match_user_document_by_name(user_id, side_b) if side_b else None
+
+        if side_a:
+            chunks_a = retrieve_hybrid_context(
+                user_id=user_id,
+                document_id=doc_a_id or document_id,
+                question=clean_query if doc_a_id else f"{clean_query} {side_a}",
+                match_count=8,
+                scope="single" if doc_a_id else "all",
+            )
+            collected_chunks.extend(chunks_a)
+
+        if side_b:
+            chunks_b = retrieve_hybrid_context(
+                user_id=user_id,
+                document_id=doc_b_id or document_id,
+                question=clean_query if doc_b_id else f"{clean_query} {side_b}",
+                match_count=8,
+                scope="single" if doc_b_id else "all",
+            )
+            collected_chunks.extend(chunks_b)
+
+    if not collected_chunks:
+        search_prompt = " ".join([clean_query, side_a, side_b]).strip()
+        collected_chunks = retrieve_hybrid_context(
+            user_id=user_id,
+            document_id=document_id,
+            question=search_prompt,
+            match_count=16 if clean_scope == "all" else 12,
+            scope=clean_scope,
+        )
+
+    chunks = _interleave_by_document(
+        collected_chunks,
+        limit=16 if clean_scope == "all" else 12,
     )
     if not chunks:
         raise ValueError("No indexed content found in the selected scope.")
@@ -114,10 +212,10 @@ def generate_comparative_analysis(
 
     lang_rule = LANGUAGE_INSTRUCTIONS.get(language, LANGUAGE_INSTRUCTIONS["auto"])
     focus_sides = ""
-    if target_a.strip() or target_b.strip():
+    if side_a or side_b:
         focus_sides = (
-            f"Side A focus: '{target_a.strip() or 'First aspect/source'}' | "
-            f"Side B focus: '{target_b.strip() or 'Second aspect/source'}'."
+            f"Side A focus: '{side_a or 'First aspect/source'}' | "
+            f"Side B focus: '{side_b or 'Second aspect/source'}'."
         )
 
     prompt = f"""
@@ -158,6 +256,7 @@ Return ONLY a valid JSON object matching this exact schema (no markdown fences, 
 Rules:
 - Generate 3 to 6 comparison_rows and 4 to 8 evidence_items.
 - Every page_a, page_b, and page_number MUST be a valid integer from the excerpts.
+- When two sources are provided in the excerpts, balance both sources across comparison_rows and evidence_items.
 - Allowed stance values: "supporting", "contrasting", "nuance".
 
 Excerpts:
