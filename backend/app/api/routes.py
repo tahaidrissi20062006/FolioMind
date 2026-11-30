@@ -4,7 +4,6 @@ import uuid
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from app.core.config import settings
 from app.core.database import get_db_connection
 from app.services.ingestion import (
     ingest_pdf_fast,
@@ -28,6 +27,11 @@ class ChatRequest(BaseModel):
     history: list[dict] = []
     language: str = "auto"
     truncate_from_count: int | None = None
+    scope: str = "single"  # "single" or "all"
+
+
+class SummaryRequest(BaseModel):
+    language: str = "auto"
 
 
 @router.post("/documents/upload")
@@ -111,8 +115,6 @@ def list_document_messages(document_id: str):
 def delete_document_messages(document_id: str):
     clear_chat_history(document_id)
     return {"status": "cleared", "message": "Chat history cleared."}
-class SummaryRequest(BaseModel):
-    language: str = "auto"
 
 
 @router.post("/documents/{document_id}/summary")
@@ -136,6 +138,7 @@ def chat_stream(req: ChatRequest):
             req.history,
             req.language,
             req.truncate_from_count,
+            req.scope,
         ),
         media_type="text/event-stream",
     )

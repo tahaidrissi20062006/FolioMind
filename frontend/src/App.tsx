@@ -25,11 +25,13 @@ import {
   HelpCircle,
   ListChecks,
   Download,
+  Library,
 } from 'lucide-react';
 
 const API_BASE = 'http://localhost:8000';
 
 type LangCode = 'en' | 'fr' | 'ar';
+type SearchScope = 'single' | 'all';
 
 const TRANSLATIONS: Record<
   LangCode,
@@ -52,12 +54,15 @@ const TRANSLATIONS: Record<
     noSummary: string;
     emptyChatTitle: string;
     emptyChatDesc: string;
+    scopeSingle: string;
+    scopeAll: string;
     suggestedPrompts: string[];
     quickActions: { label: string; prompt: string }[];
     searchingState: string;
     followUpLabel: string;
     sourceRef: string;
     inputPlaceholder: string;
+    inputPlaceholderAll: string;
     welcomeTitle: string;
     welcomeHighlight: string;
     welcomeDesc: string;
@@ -85,31 +90,34 @@ const TRANSLATIONS: Record<
     tabChat: 'Research Assistant',
     tabSummary: 'Executive Brief',
     noSummary: 'No executive summary available for this document.',
-    emptyChatTitle: 'Interrogate Your Document',
+    emptyChatTitle: 'Interrogate Your Knowledge Vault',
     emptyChatDesc:
-      'Every answer is synthesized from hybrid retrieval and anchored to verifiable page citations.',
+      'Switch between the current document or your entire vault to synthesize and compare across all books.',
+    scopeSingle: 'Current Doc',
+    scopeAll: 'All Vault',
     suggestedPrompts: [
       'Summarize the core thesis and methodology',
       'List the main chapters with page numbers',
-      'What are the most critical conclusions?',
+      'Compare key concepts across all documents in my vault',
     ],
     quickActions: [
-      { label: 'Summarize', prompt: 'Provide a clear, structured summary of the key points in this document.' },
-      { label: 'Explain Simply', prompt: 'Explain the main concepts of this document in simple, intuitive terms.' },
+      { label: 'Summarize', prompt: 'Provide a clear, structured summary of the key points with page citations.' },
+      { label: 'Explain Simply', prompt: 'Explain the main concepts in simple, intuitive terms.' },
       { label: 'Key Concepts', prompt: 'Extract and define the most important concepts and terminology with page numbers.' },
-      { label: 'Quiz Me', prompt: 'Create a 5-question interactive quiz based on this document to test my understanding, with answers at the bottom.' },
+      { label: 'Quiz Me', prompt: 'Create a 5-question interactive quiz to test my understanding, with answers at the bottom.' },
     ],
     searchingState: 'Retrieving context & synthesizing...',
     followUpLabel: 'Suggested follow-ups',
     sourceRef: 'p.',
-    inputPlaceholder: 'Ask anything, request a summary, or quiz yourself...',
+    inputPlaceholder: 'Ask about this document, request a summary, or quiz...',
+    inputPlaceholderAll: 'Search & compare across all books in your Knowledge Vault...',
     welcomeTitle: 'Transform massive documents into',
     welcomeHighlight: 'verifiable intelligence.',
     welcomeDesc:
       'Upload PDF books, research papers, or encyclopedias up to thousands of pages. FolioMind opens them in seconds and grounds every answer with one-click page citations.',
     dropzoneTitle: 'Drop your PDF here, or click to browse',
     dropzoneSub: 'Instant loading for 30 to 5,000+ page PDFs in English, French & Arabic',
-    features: ['Instant Sub-2s Opening', 'Parallel Vector Indexing', 'Zero-Hallucination Grounding'],
+    features: ['Instant Sub-2s Opening', 'Cross-Book Vault RAG', 'Zero-Hallucination Grounding'],
     jumpTooltip: 'Jump to page',
     copyTooltip: 'Copy response',
   },
@@ -130,31 +138,34 @@ const TRANSLATIONS: Record<
     tabChat: 'Assistant de Recherche',
     tabSummary: 'Synthèse Exécutive',
     noSummary: 'Aucune synthèse disponible pour ce document.',
-    emptyChatTitle: 'Interrogez votre document',
+    emptyChatTitle: 'Interrogez votre bibliothèque',
     emptyChatDesc:
-      'Chaque réponse est générée par recherche hybride et ancrée à des citations de pages cliquables.',
+      'Basculez entre le document actuel et toute votre bibliothèque pour comparer et synthétiser vos ouvrages.',
+    scopeSingle: 'Ce document',
+    scopeAll: 'Tout le coffre',
     suggestedPrompts: [
       'Résume la thèse centrale et la méthodologie',
       'Liste les chapitres principaux avec leurs pages',
-      'Quelles sont les conclusions majeures ?',
+      'Compare les idées clés entre tous les livres de la bibliothèque',
     ],
     quickActions: [
-      { label: 'Résumer', prompt: 'Fais un résumé clair et structuré des points essentiels de ce document.' },
-      { label: 'Expliquer simplement', prompt: 'Explique les concepts principaux de ce document de façon simple et pédagogique.' },
+      { label: 'Résumer', prompt: 'Fais un résumé clair et structuré des points essentiels avec citations.' },
+      { label: 'Expliquer simplement', prompt: 'Explique les concepts principaux de façon simple et pédagogique.' },
       { label: 'Concepts clés', prompt: 'Extrais et définis les notions et termes clés avec leurs numéros de pages.' },
-      { label: 'Quiz', prompt: 'Prépare un quiz interactif de 5 questions sur ce document avec les réponses à la fin.' },
+      { label: 'Quiz', prompt: 'Prépare un quiz interactif de 5 questions avec les réponses à la fin.' },
     ],
     searchingState: 'Extraction et synthèse en cours...',
     followUpLabel: 'Questions suggérées',
     sourceRef: 'p.',
-    inputPlaceholder: 'Posez une question, demandez un résumé ou un quiz...',
+    inputPlaceholder: 'Posez une question sur ce document, demandez un résumé ou un quiz...',
+    inputPlaceholderAll: 'Recherchez et comparez à travers tous vos livres...',
     welcomeTitle: 'Transformez vos documents massifs en',
     welcomeHighlight: 'intelligence vérifiable.',
     welcomeDesc:
       'Importez des livres ou encyclopédies PDF jusqu’à 5 000 pages. FolioMind les ouvre en quelques secondes avec des citations interactives.',
     dropzoneTitle: 'Glissez votre PDF ici, ou cliquez pour parcourir',
     dropzoneSub: 'Ouverture instantanée (30 à 5 000+ pages) en Français, Anglais et Arabe',
-    features: ['Ouverture Instantanée', 'Indexation Parallèle', 'Zéro Hallucination'],
+    features: ['Ouverture Instantanée', 'Recherche Multi-Livres', 'Zéro Hallucination'],
     jumpTooltip: 'Aller à la page',
     copyTooltip: 'Copier la réponse',
   },
@@ -175,31 +186,34 @@ const TRANSLATIONS: Record<
     tabChat: 'المساعد البحثي',
     tabSummary: 'الملخص التنفيذي',
     noSummary: 'لا يتوفر ملخص تنفيذي لهذا المستند.',
-    emptyChatTitle: 'حاور مستندك بدقة أكاديمية',
+    emptyChatTitle: 'حاور خزنة معرفتك بدقة أكاديمية',
     emptyChatDesc:
-      'تُبنى كل إجابة عبر الاسترجاع الهجين وتُوثّق بأرقام الصفحات القابلة للنقر المباشر.',
+      'بدّل بين البحث في المستند الحالي أو عبر جميع الكتب في الخزنة للمقارنة والاستنباط مع توثيق الصفحات.',
+    scopeSingle: 'المستند الحالي',
+    scopeAll: 'كل الخزنة',
     suggestedPrompts: [
       'لخّص الفكرة المحورية ومنهجية الكتاب',
       'استخرج فهرس الأبواب الرئيسية مع أرقام الصفحات',
-      'ما أبرز القضايا والنتائج التي خلص إليها المؤلف؟',
+      'قارن بين أبرز المواضيع الواردة في جميع كتب الخزنة',
     ],
     quickActions: [
-      { label: 'تلخيص شامل', prompt: 'قدّم ملخصاً منظماً وواضحاً لأهم أفكار هذا المستند مع أرقام الصفحات.' },
-      { label: 'شرح مبسط', prompt: 'اشرح المفاهيم الرئيسية في هذا المستند بأسلوب مبسط وواضح مع أمثلة.' },
-      { label: 'المفاهيم الأساسية', prompt: 'استخرج أهم المصطلحات والمفاهيم الواردة في المستند وعرّفها مع التوثيق.' },
-      { label: 'اختبر فهمي', prompt: 'أنشئ اختباراً تفاعلياً من 5 أسئلة حول محتوى هذا المستند مع وضع الإجابات في الأسفل.' },
+      { label: 'تلخيص شامل', prompt: 'قدّم ملخصاً منظماً وواضحاً لأهم الأفكار مع أرقام الصفحات.' },
+      { label: 'شرح مبسط', prompt: 'اشرح المفاهيم الرئيسية بأسلوب مبسط وواضح مع أمثلة.' },
+      { label: 'المفاهيم الأساسية', prompt: 'استخرج أهم المصطلحات والمفاهيم وعرّفها مع التوثيق.' },
+      { label: 'اختبر فهمي', prompt: 'أنشئ اختباراً تفاعلياً من 5 أسئلة مع وضع الإجابات في الأسفل.' },
     ],
     searchingState: 'جاري البحث وصياغة الإجابة...',
     followUpLabel: 'أسئلة متابعة مقترحة',
     sourceRef: 'ص',
-    inputPlaceholder: 'اكتب سؤالك، اطلب شرحاً مبسطاً، أو اختباراً تفاعلياً...',
+    inputPlaceholder: 'اسأل في المستند الحالي، اطلب شرحاً، أو اختباراً...',
+    inputPlaceholderAll: 'ابحث وقارن عبر جميع الكتب والمجلدات في خزنة المعرفة...',
     welcomeTitle: 'حوّل الكتب والموسوعات الضخمة إلى',
     welcomeHighlight: 'معرفة موثّقة بدقة.',
     welcomeDesc:
       'ارفع الكتب والأبحاث حتى 5000 صفحة بصيغة PDF؛ يفتحها FolioMind في ثوانٍ معدودة ويُوثّق كل إجابة بزر ينقلك للصفحة فوراً.',
     dropzoneTitle: 'اسحب ملف PDF وأفلته هنا، أو انقر للاختيار',
     dropzoneSub: 'فتح فوري للملفات من 30 إلى 5000+ صفحة بالعربية والفرنسية والإنجليزية',
-    features: ['فتح فوري في ثوانٍ', 'فهرسة متوازية سريعة', 'توثيق تفاعلي للصفحات'],
+    features: ['فتح فوري في ثوانٍ', 'بحث شامل عبر كل الكتب', 'توثيق تفاعلي للصفحات'],
     jumpTooltip: 'الانتقال إلى الصفحة',
     copyTooltip: 'نسخ الإجابة',
   },
@@ -221,6 +235,8 @@ interface DocumentItem {
 }
 
 interface SourceCitation {
+  document_id?: string;
+  document_title?: string;
   page_number: number;
   snippet: string;
   score: number;
@@ -275,11 +291,12 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem('foliomind_lang', lang);
-  }, [lang]);;
+  }, [lang]);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
   const [activeTab, setActiveTab] = useState<'chat' | 'summary'>('chat');
+  const [searchScope, setSearchScope] = useState<SearchScope>('single');
   const [pdfPage, setPdfPage] = useState<number>(1);
 
   const [isUploading, setIsUploading] = useState(false);
@@ -376,6 +393,25 @@ export default function App() {
     }
   };
 
+  const jumpToDocumentAndPage = async (docId: string | undefined, page: number) => {
+    if (!docId || docId === selectedDoc?.id) {
+      jumpToPage(page);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/api/documents/${docId}`);
+      if (!res.ok) return;
+      const fullDoc: DocumentItem = await res.json();
+      setSelectedDoc(fullDoc);
+      setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
+      const validPage = Math.max(1, Math.min(page, fullDoc.total_pages));
+      setPdfPage(validPage);
+    } catch (err) {
+      console.error('Cross-document jump error:', err);
+    }
+  };
+
   const handleClearChat = async () => {
     if (!selectedDoc || isStreaming) return;
     setMessages([]);
@@ -387,6 +423,7 @@ export default function App() {
       console.error('Clear chat error:', err);
     }
   };
+
   const handleRegenerateSummary = async () => {
     if (!selectedDoc || isGeneratingSummary) return;
     setIsGeneratingSummary(true);
@@ -551,6 +588,7 @@ export default function App() {
     const cleanName = selectedDoc.title.replace(/\.pdf$/i, '');
     downloadMarkdownFile(`${cleanName}-chat.md`, header + body);
   };
+
   const exportAsPdf = (title: string, markdownContent: string) => {
     const isArabic = /[\u0600-\u06FF]/.test(markdownContent);
     const escapeHtml = (str: string) =>
@@ -659,6 +697,7 @@ export default function App() {
           history: historyPayload,
           language: lang,
           truncate_from_count: replaceFromIndex !== undefined ? replaceFromIndex : null,
+          scope: searchScope,
         }),
       });
 
@@ -727,16 +766,49 @@ export default function App() {
     submitQuestion(inputQuestion);
   };
 
+  const findDocByTitle = (rawTitle: string): DocumentItem | undefined => {
+    const clean = rawTitle.replace(/\.pdf$/i, '').trim().toLowerCase();
+    return documents.find((d) => {
+      const candidate = d.title.replace(/\.pdf$/i, '').trim().toLowerCase();
+      return candidate === clean || candidate.includes(clean) || clean.includes(candidate);
+    });
+  };
+
   const renderInlineContent = (text: string) => {
     const tokens = text.split(
-      /(\[(?:ص|p\.?|page)\s*:?\s*\d+(?:\s*[,،\-–]\s*(?:(?:ص|p\.?|page)\s*:?\s*)?\d+)*\]|\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`]+`)/gi
+      /(\[[^\[\]]+\|\s*(?:ص|p\.?|page)\s*:?\s*\d+\]|\[(?:ص|p\.?|page)\s*:?\s*\d+(?:\s*[,،\-–]\s*(?:(?:ص|p\.?|page)\s*:?\s*)?\d+)*\]|\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`]+`)/gi
     );
 
     return tokens.map((token, index) => {
+      // Cross-document citation: [Document Title | ص: 42] or [Document Title | p. 42]
+      const crossDocMatch = token.match(
+        /^\[([^\[\]\|]+)\|\s*(ص|p\.?|page)\s*:?\s*(\d+)\]$/i
+      );
+      if (crossDocMatch) {
+        const docTitle = crossDocMatch[1].trim();
+        const isArabic = /ص/.test(crossDocMatch[2]);
+        const pageNum = parseInt(crossDocMatch[3], 10);
+        const matchedDoc = findDocByTitle(docTitle);
+        const shortTitle = docTitle.replace(/\.pdf$/i, '');
+        const label = isArabic ? `${shortTitle} • ص: ${pageNum}` : `${shortTitle} • p. ${pageNum}`;
+
+        return (
+          <button
+            key={index}
+            onClick={() => jumpToDocumentAndPage(matchedDoc?.id, pageNum)}
+            title={`${t.jumpTooltip} ${pageNum}`}
+            className="mx-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500/20 to-cyan-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-200 border border-amber-400/35 hover:border-cyan-300 hover:text-white transition-all shadow-sm cursor-pointer"
+          >
+            <BookOpen className="w-3 h-3 text-amber-300 shrink-0" />
+            <span className="truncate max-w-[180px]">{label}</span>
+          </button>
+        );
+      }
+
+      // Single-document citation: [ص: 42] or [p. 42]
       const citationGroupMatch = token.match(
         /^\[(?:ص|p\.?|page)\s*:?\s*\d+(?:\s*[,،\-–]\s*(?:(?:ص|p\.?|page)\s*:?\s*)?\d+)*\]$/i
       );
-
       if (citationGroupMatch) {
         const pageNumbers = token.match(/\d+/g) || [];
         const isArabic = /ص/.test(token);
@@ -1357,26 +1429,48 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* Retrieved Hybrid Vector Citations */}
+                      {/* Retrieved Hybrid Vector Citations (Single & Multi-Doc) */}
                       {msg.role === 'model' && msg.sources && msg.sources.length > 0 && (
                         <div className="mt-2 max-w-[92%] flex flex-wrap gap-1.5">
-                          {msg.sources.slice(0, 4).map((src, sIdx) => (
-                            <button
-                              key={sIdx}
-                              onClick={() => jumpToPage(src.page_number)}
-                              className="text-[11px] px-2.5 py-1 rounded-lg bg-[#111420] hover:bg-violet-500/20 border border-white/[0.08] hover:border-violet-500/40 text-slate-400 hover:text-white flex items-center gap-1.5 transition cursor-pointer"
-                              title={src.snippet}
-                            >
-                              <BookOpen className="w-3 h-3 text-cyan-400" />
-                              <span>
-                                {t.sourceRef} {src.page_number}
-                              </span>
-                              <span className="text-slate-600">•</span>
-                              <span className="text-emerald-400 font-mono text-[10px]">
-                                {src.score.toFixed(3)}
-                              </span>
-                            </button>
-                          ))}
+                          {msg.sources.slice(0, 5).map((src, sIdx) => {
+                            const isOtherDoc =
+                              src.document_id && src.document_id !== selectedDoc.id;
+                            const shortDocTitle = src.document_title
+                              ? src.document_title.replace(/\.pdf$/i, '')
+                              : '';
+                            return (
+                              <button
+                                key={sIdx}
+                                onClick={() =>
+                                  jumpToDocumentAndPage(src.document_id, src.page_number)
+                                }
+                                className={`text-[11px] px-2.5 py-1 rounded-lg bg-[#111420] border text-slate-300 hover:text-white flex items-center gap-1.5 transition cursor-pointer ${
+                                  isOtherDoc
+                                    ? 'border-amber-500/35 hover:bg-amber-500/20 hover:border-amber-400/60'
+                                    : 'border-white/[0.08] hover:bg-violet-500/20 hover:border-violet-500/40'
+                                }`}
+                                title={src.snippet}
+                              >
+                                <BookOpen
+                                  className={`w-3 h-3 shrink-0 ${
+                                    isOtherDoc ? 'text-amber-400' : 'text-cyan-400'
+                                  }`}
+                                />
+                                {isOtherDoc && shortDocTitle && (
+                                  <span className="text-amber-200 font-medium truncate max-w-[130px]">
+                                    {shortDocTitle} •
+                                  </span>
+                                )}
+                                <span>
+                                  {t.sourceRef} {src.page_number}
+                                </span>
+                                <span className="text-slate-600">•</span>
+                                <span className="text-emerald-400 font-mono text-[10px]">
+                                  {src.score.toFixed(3)}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
 
@@ -1408,10 +1502,40 @@ export default function App() {
                   <div ref={chatEndRef} />
                 </div>
 
-                {/* Quick Action Chips + Floating Input Dock */}
+                {/* Scope Switcher + Quick Action Chips + Floating Input Dock */}
                 <div className="px-4 pb-4 pt-2 bg-gradient-to-t from-[#0B0D15] via-[#0B0D15]/95 to-transparent space-y-2">
                   {!isStreaming && (
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      {/* Single Doc vs All Vault Toggle */}
+                      <div className="shrink-0 inline-flex items-center bg-black/50 p-0.5 rounded-lg border border-white/[0.1]">
+                        <button
+                          type="button"
+                          onClick={() => setSearchScope('single')}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                            searchScope === 'single'
+                              ? 'bg-violet-600 text-white shadow-sm'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>{t.scopeSingle}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSearchScope('all')}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                            searchScope === 'all'
+                              ? 'bg-gradient-to-r from-amber-500 to-cyan-500 text-slate-950 font-bold shadow-sm'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Library className="w-3 h-3" />
+                          <span>{t.scopeAll}</span>
+                        </button>
+                      </div>
+
+                      <div className="h-4 w-[1px] bg-white/[0.08] shrink-0 mx-0.5" />
+
                       {t.quickActions.map((qa, qIdx) => {
                         const icons = [ListChecks, Lightbulb, Code2, HelpCircle];
                         const IconComp = icons[qIdx % icons.length];
@@ -1432,14 +1556,20 @@ export default function App() {
 
                   <form
                     onSubmit={handleFormSubmit}
-                    className="flex items-center gap-2 p-1.5 rounded-2xl bg-[#111420] border border-white/[0.1] focus-within:border-violet-500/60 focus-within:shadow-[0_0_20px_rgba(139,92,246,0.15)] transition-all"
+                    className={`flex items-center gap-2 p-1.5 rounded-2xl bg-[#111420] border transition-all ${
+                      searchScope === 'all'
+                        ? 'border-amber-500/35 focus-within:border-amber-400/70 focus-within:shadow-[0_0_20px_rgba(245,158,11,0.15)]'
+                        : 'border-white/[0.1] focus-within:border-violet-500/60 focus-within:shadow-[0_0_20px_rgba(139,92,246,0.15)]'
+                    }`}
                   >
                     <input
                       type="text"
                       dir="auto"
                       value={inputQuestion}
                       onChange={(e) => setInputQuestion(e.target.value)}
-                      placeholder={t.inputPlaceholder}
+                      placeholder={
+                        searchScope === 'all' ? t.inputPlaceholderAll : t.inputPlaceholder
+                      }
                       className="flex-1 px-3.5 py-2 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
                     />
                     {isStreaming ? (
@@ -1456,7 +1586,11 @@ export default function App() {
                       <button
                         type="submit"
                         disabled={!inputQuestion.trim()}
-                        className="p-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 disabled:opacity-40 text-white flex items-center justify-center transition-all shadow-md cursor-pointer"
+                        className={`p-2.5 rounded-xl disabled:opacity-40 text-white flex items-center justify-center transition-all shadow-md cursor-pointer ${
+                          searchScope === 'all'
+                            ? 'bg-gradient-to-r from-amber-500 to-cyan-500 hover:from-amber-400 hover:to-cyan-400 text-slate-950'
+                            : 'bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400'
+                        }`}
                       >
                         <Send className="w-4 h-4" />
                       </button>

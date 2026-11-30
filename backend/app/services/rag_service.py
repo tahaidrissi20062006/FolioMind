@@ -60,36 +60,37 @@ ARABIC_ORDINALS = {
 }
 
 LANGUAGE_INSTRUCTIONS = {
-    "en": "Respond strictly in English and format all page citations as [p. 42].",
-    "fr": "Respond strictly in French and format all page citations as [p. 42].",
-    "ar": "Respond strictly in Arabic and format all page citations as [ص: 42].",
-    "auto": "Respond in the exact same language as the user's question. Use [ص: 42] for Arabic and [p. 42] for English/French.",
+    "en": "Respond strictly in English. For single-document mode use [p. 42]; for multi-document mode use [Document Title | p. 42].",
+    "fr": "Respond strictly in French. For single-document mode use [p. 42]; for multi-document mode use [Document Title | p. 42].",
+    "ar": "Respond strictly in Arabic. For single-document mode use [ص: 42]; for multi-document mode use [اسم المستند | ص: 42].",
+    "auto": "Respond in the exact same language as the user's question. Use [ص: 42] (or [اسم المستند | ص: 42] in multi-document mode) for Arabic, and [p. 42] (or [Document Title | p. 42] in multi-document mode) for English/French.",
 }
 
 BASE_SYSTEM_PROMPT = """
 You are "FolioMind", an interactive, high-precision academic and research AI assistant (comparable in clarity, depth, and conversational flow to Claude and Gemini).
 
 Core Behavioral & Grounding Rules:
-1. Grounding & Citations: Base factual claims about the document on the "Retrieved Document Excerpts" below and append exact page citations ([p. 42] or [ص: 42]) after every claim, argument, or quote. Always place each page number in its own separate bracket (e.g., [p. 1] [p. 2], never group them like [p. 1, p. 2]).
-2. Conversational Intelligence: Be helpful, analytical, and interactive. When the user asks you to summarize, explain simply, create a quiz, compare concepts, or structure study notes from the document, fulfill the request thoroughly using clean Markdown (headings, bullet points, numbered lists, code blocks, and bold highlights).
-3. Honesty: Never fabricate facts or quotes not present in the document. If specific details are missing from the retrieved excerpts, state that clearly while still helping with what is available.
-4. Dynamic Follow-ups: At the very end of your response, on a new line, append exactly this tag followed by a valid JSON array of 3 concise, insightful follow-up questions in the same language as your response:
+1. Grounding & Citations: Base factual claims on the "Retrieved Document Excerpts" below and append exact page citations after every claim, argument, or quote:
+   - In Single-Document mode, cite as [p. 42] or [ص: 42].
+   - In Multi-Document (All Vault) mode where excerpts come from different documents, always include the exact document title and page number inside brackets: [Document Title | p. 42] or [اسم المستند | ص: 42].
+   - Always place each citation in its own separate bracket (never group multiple pages inside one bracket).
+2. Cross-Document Synthesis & Comparison: When excerpts come from multiple documents in the vault, clearly attribute ideas to their respective books/documents and compare or synthesize across them accurately.
+3. Conversational Intelligence: Fulfill requests for summaries, simplified explanations, quizzes, comparisons, or structured study notes using clean Markdown (headings, bullet points, numbered lists, code blocks, and bold highlights).
+4. Honesty: Never fabricate facts or quotes not present in the retrieved excerpts.
+5. Dynamic Follow-ups: At the very end of your response, on a new line, append exactly this tag followed by a valid JSON array of 3 concise, insightful follow-up questions in the same language as your response:
 <<<FOLLOWUPS>>>["Question 1?", "Question 2?", "Question 3?"]
 """
 
 
 def _normalize_digits(text: str) -> str:
-    """Convert Eastern Arabic numerals (٠-٩) to Western digits (0-9)."""
     trans = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
     return text.translate(trans)
 
 
 def extract_requested_pages(question: str) -> list[int]:
-    """Detect explicit page numbers or Arabic ordinal page names in the user's query."""
     norm = _normalize_digits(question)
     pages: set[int] = set()
 
-    # Match ranges like: صفحات 10-15 or pages 10 to 15
     for m in re.finditer(
         r"(?:صفح(?:ة|ات)|ص|pages?|pp?\.?)\s*:?\s*(\d{1,4})\s*(?:-|–|إلى|الى|to)\s*(\d{1,4})",
         norm,
@@ -99,7 +100,6 @@ def extract_requested_pages(question: str) -> list[int]:
         if 1 <= start_p <= end_p and (end_p - start_p) <= 10:
             pages.update(range(start_p, end_p + 1))
 
-    # Match single page numbers like: صفحة 10, الصفحة 10, ص: 10, page 10, p. 10
     for m in re.finditer(
         r"(?:الصفحة|صفحة|ص|page|p\.)\s*:?\s*(\d{1,4})\b",
         norm,
@@ -109,7 +109,6 @@ def extract_requested_pages(question: str) -> list[int]:
         if p >= 1:
             pages.add(p)
 
-    # Match Arabic ordinal words like: الصفحة العاشرة, الصفحة الأولى
     if re.search(r"(?:الصفحة|صفحة)", norm):
         for word, num in ARABIC_ORDINALS.items():
             if word in norm:
@@ -119,13 +118,13 @@ def extract_requested_pages(question: str) -> list[int]:
 
 
 def is_broad_document_query(question: str) -> bool:
-    """Detect requests spanning the entire document (quizzes, full summaries, chapter lists)."""
     q = question.lower()
     broad_keywords = (
         "اختبار", "أسئلة", "اسئلة", "quiz", "test my",
         "محتوى هذا المستند", "محتوى المستند", "محتوى الكتاب",
         "فهرس", "الأبواب", "الابواب", "الفصول", "chapters",
         "لخص الكتاب", "ملخص شامل", "أهم أفكار", "core thesis",
+        "قارن بين", "جميع الكتب", "كل الكتب", "في الخزنة", "all documents",
     )
     return any(kw in q for kw in broad_keywords)
 
@@ -139,7 +138,6 @@ def save_chat_message(
     model_used: str | None = None,
     response_time: str | None = None,
 ) -> None:
-    """Persist a single chat turn in PostgreSQL."""
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -163,7 +161,6 @@ def save_chat_message(
 
 
 def truncate_chat_history(document_id: str, keep_count: int) -> None:
-    """Delete messages beyond keep_count when retrying an earlier prompt."""
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -182,7 +179,6 @@ def truncate_chat_history(document_id: str, keep_count: int) -> None:
 
 
 def get_chat_history(document_id: str) -> list[dict]:
-    """Fetch full ordered chat history for a document."""
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -204,7 +200,6 @@ def get_chat_history(document_id: str) -> list[dict]:
 
 
 def clear_chat_history(document_id: str) -> None:
-    """Delete all saved chat messages for a document."""
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -215,7 +210,6 @@ def clear_chat_history(document_id: str) -> None:
 
 
 def get_candidate_models() -> list[str]:
-    """Discover active Flash models verified on the current API key."""
     global _CACHED_MODELS
     if _CACHED_MODELS is not None:
         return _CACHED_MODELS
@@ -264,7 +258,6 @@ def get_candidate_models() -> list[str]:
 
 
 def _ocr_single_page_on_demand(document_id: str, page_number: int) -> list[dict]:
-    """Extract and store text for a specific PDF page on demand if missing from DB."""
     pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
     if not os.path.exists(pdf_path):
         return []
@@ -312,9 +305,21 @@ def _ocr_single_page_on_demand(document_id: str, page_number: int) -> list[dict]
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    INSERT INTO document_chunks (document_id, page_number, content)
-                    VALUES (%s::uuid, %s, %s)
-                    RETURNING id, page_number, section_title, content, 1.0::FLOAT AS score;
+                    WITH ins AS (
+                        INSERT INTO document_chunks (document_id, page_number, content)
+                        VALUES (%s::uuid, %s, %s)
+                        RETURNING id, document_id, page_number, section_title, content
+                    )
+                    SELECT
+                        ins.id,
+                        ins.document_id::text AS document_id,
+                        d.title AS document_title,
+                        ins.page_number,
+                        ins.section_title,
+                        ins.content,
+                        1.0::FLOAT AS score
+                    FROM ins
+                    JOIN documents d ON ins.document_id = d.id;
                     """,
                     (document_id, page_number, cleaned),
                 )
@@ -328,7 +333,6 @@ def _ocr_single_page_on_demand(document_id: str, page_number: int) -> list[dict]
 
 
 def _embed_query_fast(question: str) -> list[float] | None:
-    """Generate or fetch cached query embedding with a strict 8s timeout."""
     cache_key = question.strip().lower()
     if cache_key in _EMBEDDING_CACHE:
         return _EMBEDDING_CACHE[cache_key]
@@ -357,20 +361,35 @@ def _embed_query_fast(question: str) -> list[float] | None:
         return None
 
 
-def retrieve_hybrid_context(document_id: str, question: str, match_count: int = 6) -> list[dict]:
-    """Execute page-aware retrieval, stratified sampling, or RRF hybrid search."""
-    requested_pages = extract_requested_pages(question)
+def retrieve_hybrid_context(
+    document_id: str,
+    question: str,
+    match_count: int = 6,
+    scope: str = "single",
+) -> list[dict]:
+    """Execute single-document or cross-vault Multi-Document Hybrid RRF retrieval."""
+    is_all = scope == "all"
+    effective_limit = 8 if is_all else match_count
+    requested_pages = [] if is_all else extract_requested_pages(question)
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
-            # 1. Direct lookup if the user explicitly requested specific page numbers
+            # 1. Direct page lookup in single-document mode
             if requested_pages:
                 cur.execute(
                     """
-                    SELECT id, page_number, section_title, content, 1.0::FLOAT AS score
-                    FROM document_chunks
-                    WHERE document_id = %s::uuid AND page_number = ANY(%s)
-                    ORDER BY page_number ASC, id ASC;
+                    SELECT
+                        c.id,
+                        c.document_id::text AS document_id,
+                        d.title AS document_title,
+                        c.page_number,
+                        c.section_title,
+                        c.content,
+                        1.0::FLOAT AS score
+                    FROM document_chunks c
+                    JOIN documents d ON c.document_id = d.id
+                    WHERE c.document_id = %s::uuid AND c.page_number = ANY(%s)
+                    ORDER BY c.page_number ASC, c.id ASC;
                     """,
                     (document_id, requested_pages),
                 )
@@ -385,129 +404,256 @@ def retrieve_hybrid_context(document_id: str, question: str, match_count: int = 
                     page_rows.sort(key=lambda r: (r["page_number"], r["id"]))
                     return page_rows[:10]
 
-            # 2. Stratified sampling across the entire book for broad quiz/summary prompts
+            # 2. Stratified sampling for broad quiz/summary/comparison queries
             if is_broad_document_query(question):
-                cur.execute(
-                    """
-                    WITH ranked AS (
-                        SELECT
-                            id,
-                            page_number,
-                            section_title,
-                            content,
-                            ROW_NUMBER() OVER (ORDER BY page_number ASC, id ASC) AS rn,
-                            COUNT(*) OVER () AS total_cnt
-                        FROM document_chunks
-                        WHERE document_id = %s::uuid
+                if is_all:
+                    cur.execute(
+                        """
+                        WITH per_doc AS (
+                            SELECT
+                                c.id,
+                                c.document_id::text AS document_id,
+                                d.title AS document_title,
+                                c.page_number,
+                                c.section_title,
+                                c.content,
+                                ROW_NUMBER() OVER (
+                                    PARTITION BY c.document_id
+                                    ORDER BY c.page_number ASC, c.id ASC
+                                ) AS doc_rn,
+                                COUNT(*) OVER (PARTITION BY c.document_id) AS doc_cnt
+                            FROM document_chunks c
+                            JOIN documents d ON c.document_id = d.id
+                        )
+                        SELECT id, document_id, document_title, page_number, section_title, content, 0.85::FLOAT AS score
+                        FROM per_doc
+                        WHERE doc_rn IN (1, GREATEST(1, doc_cnt / 2), doc_cnt)
+                        ORDER BY document_title ASC, page_number ASC
+                        LIMIT 10;
+                        """
                     )
-                    SELECT id, page_number, section_title, content, 0.85::FLOAT AS score
-                    FROM ranked
-                    WHERE total_cnt <= 8
-                       OR rn IN (
-                           1,
-                           GREATEST(1, total_cnt / 7),
-                           GREATEST(1, (total_cnt * 2) / 7),
-                           GREATEST(1, (total_cnt * 3) / 7),
-                           GREATEST(1, (total_cnt * 4) / 7),
-                           GREATEST(1, (total_cnt * 5) / 7),
-                           GREATEST(1, (total_cnt * 6) / 7),
-                           total_cnt
-                       )
-                    ORDER BY page_number ASC, id ASC
-                    LIMIT 8;
-                    """,
-                    (document_id,),
-                )
+                else:
+                    cur.execute(
+                        """
+                        WITH ranked AS (
+                            SELECT
+                                c.id,
+                                c.document_id::text AS document_id,
+                                d.title AS document_title,
+                                c.page_number,
+                                c.section_title,
+                                c.content,
+                                ROW_NUMBER() OVER (ORDER BY c.page_number ASC, c.id ASC) AS rn,
+                                COUNT(*) OVER () AS total_cnt
+                            FROM document_chunks c
+                            JOIN documents d ON c.document_id = d.id
+                            WHERE c.document_id = %s::uuid
+                        )
+                        SELECT id, document_id, document_title, page_number, section_title, content, 0.85::FLOAT AS score
+                        FROM ranked
+                        WHERE total_cnt <= 8
+                           OR rn IN (
+                               1,
+                               GREATEST(1, total_cnt / 7),
+                               GREATEST(1, (total_cnt * 2) / 7),
+                               GREATEST(1, (total_cnt * 3) / 7),
+                               GREATEST(1, (total_cnt * 4) / 7),
+                               GREATEST(1, (total_cnt * 5) / 7),
+                               GREATEST(1, (total_cnt * 6) / 7),
+                               total_cnt
+                           )
+                        ORDER BY page_number ASC, id ASC
+                        LIMIT 8;
+                        """,
+                        (document_id,),
+                    )
                 stratified = cur.fetchall()
                 if stratified:
                     return stratified
 
-            # 3. Standard Hybrid RRF (Semantic Vector + GIN Keyword Search)
+            # 3. Hybrid RRF (Semantic Vector + GIN Keyword Search)
             query_vector = _embed_query_fast(question)
-            candidate_limit = match_count * 2
+            candidate_limit = effective_limit * 2
 
             if query_vector is not None:
                 vector_str = f"[{','.join(map(str, query_vector))}]"
-                cur.execute(
-                    """
-                    WITH semantic_search AS (
-                        SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s::vector) AS rank
-                        FROM document_chunks
-                        WHERE document_id = %s::uuid AND embedding IS NOT NULL
-                        ORDER BY embedding <=> %s::vector
-                        LIMIT %s
-                    ),
-                    keyword_search AS (
-                        SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC) AS rank
-                        FROM document_chunks
-                        WHERE document_id = %s::uuid AND fts @@ plainto_tsquery('simple', %s)
-                        ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC
-                        LIMIT %s
+                if is_all:
+                    cur.execute(
+                        """
+                        WITH semantic_search AS (
+                            SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s::vector) AS rank
+                            FROM document_chunks
+                            WHERE embedding IS NOT NULL
+                            ORDER BY embedding <=> %s::vector
+                            LIMIT %s
+                        ),
+                        keyword_search AS (
+                            SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC) AS rank
+                            FROM document_chunks
+                            WHERE fts @@ plainto_tsquery('simple', %s)
+                            ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC
+                            LIMIT %s
+                        )
+                        SELECT
+                            c.id,
+                            c.document_id::text AS document_id,
+                            d.title AS document_title,
+                            c.page_number,
+                            c.section_title,
+                            c.content,
+                            (COALESCE(1.0 / (60 + s.rank), 0.0) + COALESCE(1.0 / (60 + k.rank), 0.0))::FLOAT AS score
+                        FROM document_chunks c
+                        JOIN documents d ON c.document_id = d.id
+                        LEFT JOIN semantic_search s ON c.id = s.id
+                        LEFT JOIN keyword_search k ON c.id = k.id
+                        WHERE s.id IS NOT NULL OR k.id IS NOT NULL
+                        ORDER BY score DESC
+                        LIMIT %s;
+                        """,
+                        (
+                            vector_str,
+                            vector_str,
+                            candidate_limit,
+                            question,
+                            question,
+                            question,
+                            candidate_limit,
+                            effective_limit,
+                        ),
                     )
-                    SELECT
-                        c.id,
-                        c.page_number,
-                        c.section_title,
-                        c.content,
-                        (COALESCE(1.0 / (60 + s.rank), 0.0) + COALESCE(1.0 / (60 + k.rank), 0.0))::FLOAT AS score
-                    FROM document_chunks c
-                    LEFT JOIN semantic_search s ON c.id = s.id
-                    LEFT JOIN keyword_search k ON c.id = k.id
-                    WHERE c.document_id = %s::uuid AND (s.id IS NOT NULL OR k.id IS NOT NULL)
-                    ORDER BY score DESC
-                    LIMIT %s;
-                    """,
-                    (
-                        vector_str,
-                        document_id,
-                        vector_str,
-                        candidate_limit,
-                        question,
-                        document_id,
-                        question,
-                        question,
-                        candidate_limit,
-                        document_id,
-                        match_count,
-                    ),
-                )
+                else:
+                    cur.execute(
+                        """
+                        WITH semantic_search AS (
+                            SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s::vector) AS rank
+                            FROM document_chunks
+                            WHERE document_id = %s::uuid AND embedding IS NOT NULL
+                            ORDER BY embedding <=> %s::vector
+                            LIMIT %s
+                        ),
+                        keyword_search AS (
+                            SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC) AS rank
+                            FROM document_chunks
+                            WHERE document_id = %s::uuid AND fts @@ plainto_tsquery('simple', %s)
+                            ORDER BY ts_rank_cd(fts, plainto_tsquery('simple', %s)) DESC
+                            LIMIT %s
+                        )
+                        SELECT
+                            c.id,
+                            c.document_id::text AS document_id,
+                            d.title AS document_title,
+                            c.page_number,
+                            c.section_title,
+                            c.content,
+                            (COALESCE(1.0 / (60 + s.rank), 0.0) + COALESCE(1.0 / (60 + k.rank), 0.0))::FLOAT AS score
+                        FROM document_chunks c
+                        JOIN documents d ON c.document_id = d.id
+                        LEFT JOIN semantic_search s ON c.id = s.id
+                        LEFT JOIN keyword_search k ON c.id = k.id
+                        WHERE c.document_id = %s::uuid AND (s.id IS NOT NULL OR k.id IS NOT NULL)
+                        ORDER BY score DESC
+                        LIMIT %s;
+                        """,
+                        (
+                            vector_str,
+                            document_id,
+                            vector_str,
+                            candidate_limit,
+                            question,
+                            document_id,
+                            question,
+                            question,
+                            candidate_limit,
+                            document_id,
+                            effective_limit,
+                        ),
+                    )
                 results = cur.fetchall()
             else:
-                cur.execute(
-                    """
-                    SELECT
-                        id,
-                        page_number,
-                        section_title,
-                        content,
-                        ts_rank_cd(fts, plainto_tsquery('simple', %s))::FLOAT AS score
-                    FROM document_chunks
-                    WHERE document_id = %s::uuid AND fts @@ plainto_tsquery('simple', %s)
-                    ORDER BY score DESC
-                    LIMIT %s;
-                    """,
-                    (question, document_id, question, match_count),
-                )
+                if is_all:
+                    cur.execute(
+                        """
+                        SELECT
+                            c.id,
+                            c.document_id::text AS document_id,
+                            d.title AS document_title,
+                            c.page_number,
+                            c.section_title,
+                            c.content,
+                            ts_rank_cd(c.fts, plainto_tsquery('simple', %s))::FLOAT AS score
+                        FROM document_chunks c
+                        JOIN documents d ON c.document_id = d.id
+                        WHERE c.fts @@ plainto_tsquery('simple', %s)
+                        ORDER BY score DESC
+                        LIMIT %s;
+                        """,
+                        (question, question, effective_limit),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT
+                            c.id,
+                            c.document_id::text AS document_id,
+                            d.title AS document_title,
+                            c.page_number,
+                            c.section_title,
+                            c.content,
+                            ts_rank_cd(c.fts, plainto_tsquery('simple', %s))::FLOAT AS score
+                        FROM document_chunks c
+                        JOIN documents d ON c.document_id = d.id
+                        WHERE c.document_id = %s::uuid AND c.fts @@ plainto_tsquery('simple', %s)
+                        ORDER BY score DESC
+                        LIMIT %s;
+                        """,
+                        (question, document_id, question, effective_limit),
+                    )
                 results = cur.fetchall()
 
             if not results:
-                cur.execute(
-                    """
-                    SELECT id, page_number, section_title, content, 0.01::FLOAT AS score
-                    FROM document_chunks
-                    WHERE document_id = %s::uuid
-                    ORDER BY page_number ASC, id ASC
-                    LIMIT %s;
-                    """,
-                    (document_id, match_count),
-                )
+                if is_all:
+                    cur.execute(
+                        """
+                        SELECT
+                            c.id,
+                            c.document_id::text AS document_id,
+                            d.title AS document_title,
+                            c.page_number,
+                            c.section_title,
+                            c.content,
+                            0.01::FLOAT AS score
+                        FROM document_chunks c
+                        JOIN documents d ON c.document_id = d.id
+                        ORDER BY d.created_at DESC, c.page_number ASC
+                        LIMIT %s;
+                        """,
+                        (effective_limit,),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT
+                            c.id,
+                            c.document_id::text AS document_id,
+                            d.title AS document_title,
+                            c.page_number,
+                            c.section_title,
+                            c.content,
+                            0.01::FLOAT AS score
+                        FROM document_chunks c
+                        JOIN documents d ON c.document_id = d.id
+                        WHERE c.document_id = %s::uuid
+                        ORDER BY c.page_number ASC, c.id ASC
+                        LIMIT %s;
+                        """,
+                        (document_id, effective_limit),
+                    )
                 results = cur.fetchall()
 
             return results
 
 
 def _open_stream_with_fallback(contents: list, system_instruction: str):
-    """Open a streaming generation across verified Flash models with a 10s first-token timeout."""
     attempt_errors: list[str] = []
 
     for model_name in get_candidate_models():
@@ -548,20 +694,21 @@ def stream_rag_answer(
     history: list[dict],
     language: str = "auto",
     truncate_from_count: int | None = None,
+    scope: str = "single",
 ) -> Generator[str, None, None]:
-    """Stream grounded RAG responses via SSE and persist conversation turns in PostgreSQL."""
+    """Stream grounded single-doc or multi-doc RAG responses via SSE."""
     if truncate_from_count is not None:
         truncate_chat_history(document_id, truncate_from_count)
 
     save_chat_message(document_id, "user", question)
     start_time = time.time()
 
-    chunks = retrieve_hybrid_context(document_id, question, match_count=6)
+    chunks = retrieve_hybrid_context(document_id, question, match_count=6, scope=scope)
     if not chunks:
         wait_msg = (
-            "جاري استخراج النصوص من صفحات الكتاب المصوّر عبر الرؤية الذكية (Vision OCR)... انتظر بضع ثوانٍ حتى تكتمل الدفعة الأولى ثم أعد المحاولة."
+            "جاري استخراج النصوص من صفحات الكتاب المصوّر عبر الرؤية الذكية (Vision OCR)... انتظر بضع ثوانٍ ثم أعد المحاولة."
             if language == "ar"
-            else "Vision OCR is currently extracting text from the first pages of this scanned PDF. Please wait a few seconds and retry."
+            else "Vision OCR is currently extracting text from this scanned PDF. Please wait a few seconds and retry."
         )
         save_chat_message(document_id, "model", wait_msg)
         yield f"data: {json.dumps({'type': 'token', 'text': wait_msg}, ensure_ascii=False)}\n\n"
@@ -570,6 +717,8 @@ def stream_rag_answer(
 
     sources = [
         {
+            "document_id": str(c["document_id"]),
+            "document_title": c["document_title"],
             "page_number": c["page_number"],
             "snippet": c["content"][:180] + "...",
             "score": round(c["score"], 4),
@@ -578,9 +727,14 @@ def stream_rag_answer(
     ]
     yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
 
-    context_blocks = "\n\n---\n\n".join(
-        [f"[Page {c['page_number']}]\n{c['content']}" for c in chunks]
-    )
+    if scope == "all":
+        context_blocks = "\n\n---\n\n".join(
+            [f"[Document: {c['document_title']} | Page {c['page_number']}]\n{c['content']}" for c in chunks]
+        )
+    else:
+        context_blocks = "\n\n---\n\n".join(
+            [f"[Page {c['page_number']}]\n{c['content']}" for c in chunks]
+        )
 
     formatted_history = []
     for msg in history[-6:]:
@@ -591,7 +745,15 @@ def stream_rag_answer(
                 types.Content(role=role, parts=[types.Part.from_text(text=cleaned_hist)])
             )
 
+    mode_label = (
+        "MULTI-DOCUMENT VAULT SEARCH (All Indexed Books)"
+        if scope == "all"
+        else "SINGLE-DOCUMENT SEARCH (Current Book Only)"
+    )
+
     augmented_prompt = f"""
+Search Mode: {mode_label}
+
 Retrieved Document Excerpts:
 {context_blocks}
 
@@ -689,7 +851,6 @@ User Message: {question}
                     model_used=active_model,
                     response_time=elapsed,
                 )
-                
             except Exception:
                 pass
 
@@ -712,18 +873,18 @@ def generate_document_summary(document_id: str, language: str = "auto") -> str:
                 SELECT page_number, content
                 FROM ranked
                 WHERE total_cnt <= 10
-                    OR rn IN (
-                    1,
-                    GREATEST(1, total_cnt / 9),
-                    GREATEST(1, (total_cnt * 2) / 9),
-                    GREATEST(1, (total_cnt * 3) / 9),
-                    GREATEST(1, (total_cnt * 4) / 9),
-                    GREATEST(1, (total_cnt * 5) / 9),
-                    GREATEST(1, (total_cnt * 6) / 9),
-                    GREATEST(1, (total_cnt * 7) / 9),
-                    GREATEST(1, (total_cnt * 8) / 9),
-                    total_cnt
-                )
+                   OR rn IN (
+                       1,
+                       GREATEST(1, total_cnt / 9),
+                       GREATEST(1, (total_cnt * 2) / 9),
+                       GREATEST(1, (total_cnt * 3) / 9),
+                       GREATEST(1, (total_cnt * 4) / 9),
+                       GREATEST(1, (total_cnt * 5) / 9),
+                       GREATEST(1, (total_cnt * 6) / 9),
+                       GREATEST(1, (total_cnt * 7) / 9),
+                       GREATEST(1, (total_cnt * 8) / 9),
+                       total_cnt
+                   )
                 ORDER BY page_number ASC;
                 """,
                 (document_id,),
