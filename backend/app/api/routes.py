@@ -17,6 +17,7 @@ from app.services.rag_service import (
     clear_chat_history,
     generate_document_summary,
     generate_study_kit,
+    search_exact_phrases,
 )
 
 router = APIRouter()
@@ -138,6 +139,20 @@ def create_document_study_kit(document_id: str, req: StudyKitRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+class ExactSearchRequest(BaseModel):
+    query: str
+    scope: str = "single"
+
+
+@router.post("/documents/{document_id}/search")
+def search_document_keywords(document_id: str, req: ExactSearchRequest):
+    if not req.query.strip():
+        return {"results": []}
+    try:
+        results = search_exact_phrases(document_id, req.query, req.scope)
+        return {"results": results}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/chat/stream")
 def chat_stream(req: ChatRequest):

@@ -30,6 +30,7 @@ import {
   Award,
   Shuffle,
   Eye,
+  Search,
 } from 'lucide-react';
 
 const API_BASE = 'http://localhost:8000';
@@ -56,6 +57,7 @@ const TRANSLATIONS: Record<
     tabChat: string;
     tabSummary: string;
     tabStudy: string;
+    tabSearch: string;
     noSummary: string;
     emptyChatTitle: string;
     emptyChatDesc: string;
@@ -94,7 +96,8 @@ const TRANSLATIONS: Record<
     pageLabel: 'Page',
     tabChat: 'Assistant',
     tabSummary: 'Brief',
-    tabStudy: 'Quiz & Cards',
+    tabStudy: 'Quiz',
+    tabSearch: 'Find',
     noSummary: 'No executive summary available for this document.',
     emptyChatTitle: 'Interrogate Your Knowledge Vault',
     emptyChatDesc:
@@ -123,7 +126,7 @@ const TRANSLATIONS: Record<
       'Upload PDF books, research papers, or encyclopedias up to thousands of pages. FolioMind opens them in seconds and grounds every answer with one-click page citations.',
     dropzoneTitle: 'Drop your PDF here, or click to browse',
     dropzoneSub: 'Instant loading for 30 to 5,000+ page PDFs in English, French & Arabic',
-    features: ['Instant Sub-2s Opening', 'Cross-Book Vault RAG', 'Interactive Quiz & Cards'],
+    features: ['Instant Sub-2s Opening', 'Cross-Book Vault RAG', 'Exact Phrase & Quiz Studio'],
     jumpTooltip: 'Jump to page',
     copyTooltip: 'Copy response',
   },
@@ -143,7 +146,8 @@ const TRANSLATIONS: Record<
     pageLabel: 'Page',
     tabChat: 'Assistant',
     tabSummary: 'Synthèse',
-    tabStudy: 'Quiz & Cartes',
+    tabStudy: 'Quiz',
+    tabSearch: 'Recherche',
     noSummary: 'Aucune synthèse disponible pour ce document.',
     emptyChatTitle: 'Interrogez votre bibliothèque',
     emptyChatDesc:
@@ -172,7 +176,7 @@ const TRANSLATIONS: Record<
       'Importez des livres ou encyclopédies PDF jusqu’à 5 000 pages. FolioMind les ouvre en quelques secondes avec des citations interactives.',
     dropzoneTitle: 'Glissez votre PDF ici, ou cliquez pour parcourir',
     dropzoneSub: 'Ouverture instantanée (30 à 5 000+ pages) en Français, Anglais et Arabe',
-    features: ['Ouverture Instantanée', 'Recherche Multi-Livres', 'Quiz & Flashcards Interactifs'],
+    features: ['Ouverture Instantanée', 'Recherche Multi-Livres', 'Quiz & Recherche Exacte'],
     jumpTooltip: 'Aller à la page',
     copyTooltip: 'Copier la réponse',
   },
@@ -192,7 +196,8 @@ const TRANSLATIONS: Record<
     pageLabel: 'صفحة',
     tabChat: 'المساعد',
     tabSummary: 'الملخص',
-    tabStudy: 'الاختبار والبطاقات',
+    tabStudy: 'الاختبار',
+    tabSearch: 'البحث',
     noSummary: 'لا يتوفر ملخص تنفيذي لهذا المستند.',
     emptyChatTitle: 'حاور خزنة معرفتك بدقة أكاديمية',
     emptyChatDesc:
@@ -221,7 +226,7 @@ const TRANSLATIONS: Record<
       'ارفع الكتب والأبحاث حتى 5000 صفحة بصيغة PDF؛ يفتحها FolioMind في ثوانٍ معدودة ويُوثّق كل إجابة بزر ينقلك للصفحة فوراً.',
     dropzoneTitle: 'اسحب ملف PDF وأفلته هنا، أو انقر للاختيار',
     dropzoneSub: 'فتح فوري للملفات من 30 إلى 5000+ صفحة بالعربية والفرنسية والإنجليزية',
-    features: ['فتح فوري في ثوانٍ', 'بحث شامل عبر كل الكتب', 'اختبارات وبطاقات تفاعلية'],
+    features: ['فتح فوري في ثوانٍ', 'بحث شامل وحرفي سريع', 'اختبارات وبطاقات تفاعلية'],
     jumpTooltip: 'الانتقال إلى الصفحة',
     copyTooltip: 'نسخ الإجابة',
   },
@@ -276,6 +281,14 @@ interface FlashcardItem {
   document_title?: string;
 }
 
+interface ExactSearchResult {
+  document_id: string;
+  document_title: string;
+  page_number: number;
+  match_count: number;
+  snippet: string;
+}
+
 function CodeBlock({ language, code }: { language: string; code: string }) {
   const [copied, setCopied] = useState(false);
 
@@ -319,7 +332,7 @@ export default function App() {
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
-  const [activeTab, setActiveTab] = useState<'chat' | 'summary' | 'study'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'summary' | 'study' | 'search'>('chat');
   const [searchScope, setSearchScope] = useState<SearchScope>('single');
   const [pdfPage, setPdfPage] = useState<number>(1);
 
@@ -342,6 +355,12 @@ export default function App() {
   const [flashcards, setFlashcards] = useState<FlashcardItem[]>([]);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [isCardFlipped, setIsCardFlipped] = useState(false);
+
+  // Exact Keyword & Phrase Finder State
+  const [keywordQuery, setKeywordQuery] = useState('');
+  const [lastSearchedTerm, setLastSearchedTerm] = useState('');
+  const [exactResults, setExactResults] = useState<ExactSearchResult[]>([]);
+  const [isSearchingKeywords, setIsSearchingKeywords] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -419,6 +438,8 @@ export default function App() {
       setFlashcards([]);
       setCurrentCardIndex(0);
       setIsCardFlipped(false);
+      setExactResults([]);
+      setLastSearchedTerm('');
 
       const msgRes = await fetch(`${API_BASE}/api/documents/${docId}/messages`);
       if (msgRes.ok) {
@@ -521,6 +542,51 @@ export default function App() {
     }
   };
 
+  const handleRunExactSearch = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!selectedDoc || !keywordQuery.trim() || isSearchingKeywords) return;
+
+    const q = keywordQuery.trim();
+    setIsSearchingKeywords(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/documents/${selectedDoc.id}/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: q,
+          scope: searchScope,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setExactResults(data.results || []);
+        setLastSearchedTerm(q);
+      }
+    } catch (err) {
+      console.error('Exact search error:', err);
+    } finally {
+      setIsSearchingKeywords(false);
+    }
+  };
+
+  const highlightSearchTerm = (snippet: string, term: string) => {
+    if (!term.trim()) return snippet;
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = snippet.split(new RegExp(`(${escaped})`, 'gi'));
+    return parts.map((part, idx) =>
+      part.toLowerCase() === term.toLowerCase() ? (
+        <mark
+          key={idx}
+          className="bg-amber-400/30 text-amber-200 font-bold px-1 rounded border border-amber-400/40"
+        >
+          {part}
+        </mark>
+      ) : (
+        <span key={idx}>{part}</span>
+      )
+    );
+  };
+
   const handleShuffleFlashcards = () => {
     if (flashcards.length <= 1) return;
     const shuffled = [...flashcards].sort(() => Math.random() - 0.5);
@@ -588,6 +654,7 @@ export default function App() {
       setMessages([]);
       setQuizQuestions([]);
       setFlashcards([]);
+      setExactResults([]);
       setActiveTab('chat');
     } catch (err: any) {
       if (err.name !== 'AbortError') {
@@ -884,7 +951,6 @@ export default function App() {
     );
 
     return tokens.map((token, index) => {
-      // Cross-document citation (single or multiple pages): [Document Title | ص: 125، 129]
       const crossDocMatch = token.match(
         /^\[([^\[\]\|]+)\|\s*(ص|p\.?|page)\s*:?\s*(\d+(?:\s*[,،\-–]\s*(?:(?:ص|p\.?|page)\s*:?\s*)?\d+)*)\]$/i
       );
@@ -923,7 +989,6 @@ export default function App() {
         );
       }
 
-      // Single-document citation: [ص: 42] or [p. 42]
       const citationGroupMatch = token.match(
         /^\[(?:ص|p\.?|page)\s*:?\s*\d+(?:\s*[,،\-–]\s*(?:(?:ص|p\.?|page)\s*:?\s*)?\d+)*\]$/i
       );
@@ -1069,6 +1134,8 @@ export default function App() {
   const correctScoreCount = quizQuestions.reduce((acc, q, idx) => {
     return selectedAnswers[idx] === q.correct_index ? acc + 1 : acc;
   }, 0);
+
+  const totalExactOccurrences = exactResults.reduce((acc, r) => acc + r.match_count, 0);
 
   return (
     <div
@@ -1339,6 +1406,17 @@ export default function App() {
                   <GraduationCap className="w-3.5 h-3.5" />
                   <span>{t.tabStudy}</span>
                 </button>
+                <button
+                  onClick={() => setActiveTab('search')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                    activeTab === 'search'
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-bold shadow-md shadow-amber-500/25'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{t.tabSearch}</span>
+                </button>
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -1350,7 +1428,7 @@ export default function App() {
                       title="Export conversation (.md)"
                     >
                       <Download className="w-3 h-3" />
-                      <span className="hidden sm:inline">{lang === 'ar' ? 'تصدير' : 'Export'}</span>
+                      <span className="hidden xl:inline">{lang === 'ar' ? 'تصدير' : 'Export'}</span>
                     </button>
                     <button
                       onClick={() => {
@@ -1388,9 +1466,185 @@ export default function App() {
               </div>
             </div>
 
-            {activeTab === 'study' ? (
+            {activeTab === 'search' ? (
               <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-dot-grid space-y-4">
-                {/* Generator Control Bar */}
+                <div className="p-4 rounded-2xl bg-[#0E111B]/95 border border-white/[0.08] shadow-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+                        <Search className="w-4 h-4 text-amber-400" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-white">
+                          {lang === 'ar'
+                            ? 'محرك البحث الحرفي الفوري'
+                            : lang === 'fr'
+                            ? 'Recherche Exacte par Mot-Clé'
+                            : 'Exact Keyword & Phrase Finder'}
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          {lang === 'ar'
+                            ? 'اعثر على كل الصفحات التي وردت فيها كلمة أو عبارة بدقة وانتقل إليها فوراً'
+                            : 'Locate every exact occurrence across pages and jump straight to the source'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="inline-flex items-center bg-black/50 p-0.5 rounded-lg border border-white/[0.1]">
+                      <button
+                        type="button"
+                        onClick={() => setSearchScope('single')}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                          searchScope === 'single'
+                            ? 'bg-violet-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <FileText className="w-3 h-3" />
+                        <span>{t.scopeSingle}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSearchScope('all')}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                          searchScope === 'all'
+                            ? 'bg-gradient-to-r from-amber-500 to-cyan-500 text-slate-950 font-bold shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Library className="w-3 h-3" />
+                        <span>{t.scopeAll}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleRunExactSearch} className="flex gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type="text"
+                        dir="auto"
+                        value={keywordQuery}
+                        onChange={(e) => setKeywordQuery(e.target.value)}
+                        placeholder={
+                          lang === 'ar'
+                            ? 'اكتب كلمة، مصطلحاً، أو نص حديث للبحث الحرفي...'
+                            : 'Enter an exact word, term, or phrase...'
+                        }
+                        className="w-full px-3.5 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400/70"
+                      />
+                      {keywordQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKeywordQuery('');
+                            setExactResults([]);
+                            setLastSearchedTerm('');
+                          }}
+                          className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={!keywordQuery.trim() || isSearchingKeywords}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-40 text-slate-950 text-xs font-bold shadow-lg shadow-amber-500/20 transition cursor-pointer"
+                    >
+                      {isSearchingKeywords ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                      <span>{lang === 'ar' ? 'بحث' : 'Find'}</span>
+                    </button>
+                  </form>
+
+                  {lastSearchedTerm && !isSearchingKeywords && (
+                    <div className="pt-1 flex items-center justify-between text-xs text-slate-400">
+                      <span>
+                        {lang === 'ar'
+                          ? `تم العثور على ${totalExactOccurrences} تطابق في ${exactResults.length} صفحة لـ «${lastSearchedTerm}»`
+                          : `Found ${totalExactOccurrences} matches across ${exactResults.length} pages for "${lastSearchedTerm}"`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {exactResults.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {exactResults.map((res, rIdx) => {
+                      const shortDoc = res.document_title.replace(/\.pdf$/i, '');
+                      const isOtherDoc = res.document_id !== selectedDoc.id;
+                      return (
+                        <div
+                          key={rIdx}
+                          onClick={() => jumpToDocumentAndPage(res.document_id, res.page_number)}
+                          dir="auto"
+                          className="group p-4 rounded-2xl bg-[#0E111B]/95 hover:bg-[#141827] border border-white/[0.08] hover:border-amber-400/45 transition-all cursor-pointer shadow-md space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold border ${
+                                  isOtherDoc
+                                    ? 'bg-amber-500/15 text-amber-300 border-amber-400/35'
+                                    : 'bg-cyan-500/15 text-cyan-300 border-cyan-400/35'
+                                }`}
+                              >
+                                <BookOpen className="w-3 h-3" />
+                                <span>
+                                  {t.sourceRef}: {res.page_number}
+                                </span>
+                              </span>
+                              <span className="text-xs font-medium text-slate-400 truncate">
+                                {shortDoc}
+                              </span>
+                            </div>
+                            <span className="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white/[0.05] text-amber-300">
+                              {lang === 'ar'
+                                ? `${res.match_count} تطابق`
+                                : `${res.match_count} match${res.match_count > 1 ? 'es' : ''}`}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300 leading-relaxed">
+                            {highlightSearchTerm(res.snippet, lastSearchedTerm)}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : lastSearchedTerm && !isSearchingKeywords ? (
+                  <div className="p-8 rounded-2xl border border-dashed border-white/[0.1] text-center space-y-1.5">
+                    <p className="text-sm font-semibold text-slate-300">
+                      {lang === 'ar'
+                        ? `لا توجد نتائج مطابقة للعبارة «${lastSearchedTerm}»`
+                        : `No exact matches found for "${lastSearchedTerm}"`}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {lang === 'ar'
+                        ? 'جرّب البحث بكلمة مفردة أو التبديل إلى نطاق «كل الخزنة».'
+                        : 'Try a shorter keyword or switch scope to "All Vault".'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-8 rounded-2xl border border-dashed border-white/[0.1] text-center space-y-2">
+                    <Search className="w-10 h-10 text-amber-400/70 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-200">
+                      {lang === 'ar'
+                        ? 'ابحث عن أي لفظ أو مصطلح في ثوانٍ'
+                        : 'Search any exact word or phrase in milliseconds'}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {lang === 'ar'
+                        ? 'انقر على أي نتيجة للانتقال فوراً إلى رقم الصفحة داخل عارض PDF.'
+                        : 'Click any result card to jump straight to that page in the PDF viewer.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : activeTab === 'study' ? (
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-dot-grid space-y-4">
                 <div className="p-4 rounded-2xl bg-[#0E111B]/95 border border-white/[0.08] shadow-xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -1477,7 +1731,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Sub-mode Switcher: Quiz vs Flashcards */}
                 {(quizQuestions.length > 0 || flashcards.length > 0) && (
                   <>
                     <div className="flex items-center justify-between gap-2">
@@ -1535,7 +1788,6 @@ export default function App() {
                       )}
                     </div>
 
-                    {/* Interactive Quiz View */}
                     {studySubTab === 'quiz' ? (
                       <div className="space-y-4">
                         {quizQuestions.map((q, qIdx) => {
@@ -1625,7 +1877,6 @@ export default function App() {
                         })}
                       </div>
                     ) : (
-                      /* Interactive Flashcards View */
                       flashcards.length > 0 && (
                         <div className="space-y-4">
                           {(() => {
@@ -1916,7 +2167,6 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* Retrieved Hybrid Vector Citations (Single & Multi-Doc) */}
                       {msg.role === 'model' && msg.sources && msg.sources.length > 0 && (
                         <div className="mt-2 max-w-[92%] flex flex-wrap gap-1.5">
                           {msg.sources.slice(0, 5).map((src, sIdx) => {
@@ -1961,7 +2211,6 @@ export default function App() {
                         </div>
                       )}
 
-                      {/* Dynamic Follow-up Suggestion Chips */}
                       {msg.role === 'model' &&
                         !isStreaming &&
                         idx === messages.length - 1 &&
@@ -1989,7 +2238,6 @@ export default function App() {
                   <div ref={chatEndRef} />
                 </div>
 
-                {/* Scope Switcher + Quick Action Chips + Floating Input Dock */}
                 <div className="px-4 pb-4 pt-2 bg-gradient-to-t from-[#0B0D15] via-[#0B0D15]/95 to-transparent space-y-2">
                   {!isStreaming && (
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1">

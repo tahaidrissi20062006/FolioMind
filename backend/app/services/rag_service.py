@@ -1084,3 +1084,89 @@ Document Excerpts:
             )
 
     return {"quiz": clean_quiz, "flashcards": clean_cards}
+def search_exact_phrases(
+    document_id: str,
+    query: str,
+    scope: str = "single",
+    limit: int = 40,
+) -> list[dict]:
+    """Perform fast exact substring/phrase search across a single document or the entire vault."""
+    clean_query = query.strip()
+    if not clean_query:
+        return []
+
+    like_pattern = f"%{clean_query}%"
+    is_all = scope == "all"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            if is_all:
+                cur.execute(
+                    """
+                    SELECT
+                        c.document_id::text AS document_id,
+                        d.title AS document_title,
+                        c.page_number,
+                        c.content,
+                        GREATEST(
+                            1,
+                            (LENGTH(LOWER(c.content)) - LENGTH(REPLACE(LOWER(c.content), LOWER(%s), '')))
+                            / GREATEST(1, LENGTH(%s))
+                        )::INT AS match_count
+                    FROM document_chunks c
+                    JOIN documents d ON c.document_id = d.id
+                    WHERE c.content ILIKE %s
+                    ORDER BY match_count DESC, d.created_at DESC, c.page_number ASC
+                    LIMIT %s;
+                    """,
+                    (clean_query, clean_query, like_pattern, limit),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT
+                        c.document_id::text AS document_id,
+                        d.title AS document_title,
+                        c.page_number,
+                        c.content,
+                        GREATEST(
+                            1,
+                            (LENGTH(LOWER(c.content)) - LENGTH(REPLACE(LOWER(c.content), LOWER(%s), '')))
+                            / GREATEST(1, LENGTH(%s))
+                        )::INT AS match_count
+                    FROM document_chunks c
+                    JOIN documents d ON c.document_id = d.id
+                    WHERE c.document_id = %s::uuid AND c.content ILIKE %s
+                    ORDER BY c.page_number ASC, c.id ASC
+                    LIMIT %s;
+                    """,
+                    (clean_query, clean_query, document_id, like_pattern, limit),
+                )
+            rows = cur.fetchall()
+
+    results: list[dict] = []
+    lower_q = clean_query.lower()
+
+    for r in rows:
+        content = r["content"]
+        idx = content.lower().find(lower_q)
+        if idx != -1:
+            start = max(0, idx - 110)
+            end = min(len(content), idx + len(clean_query) + 140)
+            prefix = "..." if start > 0 else ""
+            suffix = "..." if end < len(content) else ""
+            snippet = f"{prefix}{content[start:end].strip()}{suffix}"
+        else:
+            snippet = content[:240].strip() + ("..." if len(content) > 240 else "")
+
+        results.append(
+            {
+                "document_id": r["document_id"],
+                "document_title": r["document_title"],
+                "page_number": r["page_number"],
+                "match_count": r["match_count"],
+                "snippet": snippet,
+            }
+        )
+
+    return results
