@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import fitz  # PyMuPDF
@@ -472,7 +473,7 @@ def ingest_pdf_fast(temp_file_path: str, original_title: str, language: str = "a
 
             os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
             final_pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
-            os.replace(temp_file_path, final_pdf_path)
+            shutil.move(temp_file_path, final_pdf_path)
 
             if not is_scanned_pdf:
                 with cur.copy(
