@@ -18,7 +18,8 @@ class Settings(BaseSettings):
 
     # Production & Limits
     CORS_ORIGINS: str = "*"
-    MAX_UPLOAD_MB: int = 100
+    MAX_UPLOAD_MB: int = 200
+    MAX_OCR_PAGES: int = 80
 
     class Config:
         env_file = ".env"

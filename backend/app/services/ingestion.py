@@ -27,7 +27,7 @@ JOBS_LOCK = threading.Lock()
 
 
 def _free_fitz_memory() -> None:
-    """Release MuPDF internal caches and Python garbage to stay within 512 MB RAM."""
+    """Release MuPDF internal caches and Python garbage to stay well below 512 MB RAM."""
     try:
         fitz.TOOLS.store_shrink(100)
     except Exception:
@@ -277,37 +277,31 @@ def run_background_vectorization(
     language: str,
     start_pct: int = 15,
 ) -> None:
-    """Memory-safe batch embedding + resilient executive summary."""
+    """Windowed low-RAM vectorization for 2,000+ page documents + executive summary."""
     try:
         if is_job_cancelled(document_id):
             cleanup_cancelled_document(document_id, user_id)
             return
 
-        update_job_status(document_id, "indexing", start_pct, "Loading chunk IDs...")
+        update_job_status(document_id, "indexing", start_pct, "Preparing vector windows...")
 
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, content FROM document_chunks WHERE document_id = %s::uuid ORDER BY id ASC;",
+                    "SELECT COUNT(*) AS cnt FROM document_chunks WHERE document_id = %s::uuid AND embedding IS NULL;",
                     (document_id,),
                 )
-                db_rows = [(r["id"], r["content"]) for r in cur.fetchall()]
+                total_rows = int(cur.fetchone()["cnt"])
 
-        total_rows = len(db_rows)
         if total_rows == 0:
             update_job_status(document_id, "error", 0, "No indexable text found in document.")
             return
 
-        batch_size = 40
-        batches = [
-            (idx, db_rows[i : i + batch_size])
-            for idx, i in enumerate(range(0, total_rows, batch_size))
-        ]
-        total_batches = len(batches)
-        completed_batches = 0
-
         vec_start = start_pct + 5
         vec_span = max(10, 88 - vec_start)
+        processed_rows = 0
+        window_size = 160
+        sub_batch_size = 40
 
         update_job_status(
             document_id,
@@ -316,53 +310,80 @@ def run_background_vectorization(
             f"Vectorizing {total_rows} chunks...",
         )
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            futures = {
-                executor.submit(embed_single_batch, b_idx, b_rows): b_idx
-                for b_idx, b_rows in batches
-            }
+        while True:
+            if is_job_cancelled(document_id):
+                cleanup_cancelled_document(document_id, user_id)
+                return
 
-            for future in as_completed(futures):
-                if is_job_cancelled(document_id):
-                    executor.shutdown(wait=False, cancel_futures=True)
-                    cleanup_cancelled_document(document_id, user_id)
-                    return
+            with get_db_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT id, content
+                        FROM document_chunks
+                        WHERE document_id = %s::uuid AND embedding IS NULL
+                        ORDER BY id ASC
+                        LIMIT %s;
+                        """,
+                        (document_id, window_size),
+                    )
+                    window_rows = [(r["id"], r["content"]) for r in cur.fetchall()]
 
-                _, id_vector_pairs = future.result()
+            if not window_rows:
+                break
 
-                with get_db_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute(
-                            "CREATE TEMP TABLE tmp_vec (id BIGINT, emb VECTOR(768)) ON COMMIT DROP;"
-                        )
-                        with cur.copy("COPY tmp_vec (id, emb) FROM STDIN") as copy:
-                            for cid, vec in id_vector_pairs:
-                                vec_str = f"[{','.join(map(str, vec))}]"
-                                copy.write_row((cid, vec_str))
-                        cur.execute(
-                            """
-                            UPDATE document_chunks AS dc
-                            SET embedding = tv.emb
-                            FROM tmp_vec AS tv
-                            WHERE dc.id = tv.id;
-                            """
-                        )
-                    conn.commit()
+            sub_batches = [
+                (idx, window_rows[i : i + sub_batch_size])
+                for idx, i in enumerate(range(0, len(window_rows), sub_batch_size))
+            ]
 
-                id_vector_pairs.clear()
-                gc.collect()
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = {
+                    executor.submit(embed_single_batch, b_idx, b_rows): b_idx
+                    for b_idx, b_rows in sub_batches
+                }
 
-                completed_batches += 1
-                pct = vec_start + int((completed_batches / max(1, total_batches)) * vec_span)
-                update_job_status(
-                    document_id,
-                    "indexing",
-                    pct,
-                    f"Vectorizing ({completed_batches}/{total_batches} batches)...",
-                )
+                for future in as_completed(futures):
+                    if is_job_cancelled(document_id):
+                        executor.shutdown(wait=False, cancel_futures=True)
+                        cleanup_cancelled_document(document_id, user_id)
+                        return
 
-        db_rows.clear()
-        gc.collect()
+                    _, id_vector_pairs = future.result()
+
+                    with get_db_connection() as conn:
+                        with conn.cursor() as cur:
+                            cur.execute(
+                                "CREATE TEMP TABLE tmp_vec (id BIGINT, emb VECTOR(768)) ON COMMIT DROP;"
+                            )
+                            with cur.copy("COPY tmp_vec (id, emb) FROM STDIN") as copy:
+                                for cid, vec in id_vector_pairs:
+                                    vec_str = f"[{','.join(map(str, vec))}]"
+                                    copy.write_row((cid, vec_str))
+                            cur.execute(
+                                """
+                                UPDATE document_chunks AS dc
+                                SET embedding = tv.emb
+                                FROM tmp_vec AS tv
+                                WHERE dc.id = tv.id;
+                                """
+                            )
+                        conn.commit()
+
+                    processed_rows += len(id_vector_pairs)
+                    id_vector_pairs.clear()
+                    gc.collect()
+
+                    pct = vec_start + int((min(processed_rows, total_rows) / max(1, total_rows)) * vec_span)
+                    update_job_status(
+                        document_id,
+                        "indexing",
+                        pct,
+                        f"Vectorizing ({min(processed_rows, total_rows)}/{total_rows} chunks)...",
+                    )
+
+            window_rows.clear()
+            _free_fitz_memory()
 
         if is_job_cancelled(document_id):
             cleanup_cancelled_document(document_id, user_id)
@@ -407,16 +428,17 @@ def run_background_ocr_and_vectorization(
     summary_tail_chunks: list[dict] = []
     total_extracted_chunks = 0
     batch_pages = 4
+    ocr_limit = min(total_pages, settings.MAX_OCR_PAGES)
 
     try:
         doc = fitz.open(pdf_path)
         try:
-            for start_idx in range(0, total_pages, batch_pages):
+            for start_idx in range(0, ocr_limit, batch_pages):
                 if is_job_cancelled(document_id):
                     cleanup_cancelled_document(document_id, user_id)
                     return
 
-                end_idx = min(start_idx + batch_pages, total_pages)
+                end_idx = min(start_idx + batch_pages, ocr_limit)
                 rendered_batch: list[tuple[int, bytes, str]] = []
 
                 for p_idx in range(start_idx, end_idx):
@@ -471,12 +493,12 @@ def run_background_ocr_and_vectorization(
                 page_texts.clear()
                 _free_fitz_memory()
 
-                pct = 5 + int((end_idx / max(1, total_pages)) * 45)
+                pct = 5 + int((end_idx / max(1, ocr_limit)) * 45)
                 update_job_status(
                     document_id,
                     "indexing",
                     pct,
-                    f"Vision OCR ({end_idx}/{total_pages} pages)...",
+                    f"Vision OCR ({end_idx}/{ocr_limit} pages)...",
                 )
         finally:
             doc.close()
@@ -511,58 +533,38 @@ def ingest_pdf_fast(
     user_id: str,
     language: str = "auto",
 ) -> dict:
-    """User-isolated ingestion with Supabase cloud persistence + low-RAM footprint."""
-    doc = fitz.open(temp_file_path)
-    total_pages = len(doc)
-
-    all_chunks = []
-    try:
-        for page_idx in range(total_pages):
-            page_num = page_idx + 1
-            page_text = doc[page_idx].get_text("text")
-            page_chunks = chunk_page_text(page_text, page_num)
-            all_chunks.extend(page_chunks)
-            if page_num % 40 == 0:
-                _free_fitz_memory()
-    finally:
-        doc.close()
-        _free_fitz_memory()
-
-    is_scanned_pdf = len(all_chunks) == 0
+    """
+    Streaming 50-page ingestion + multi-part Supabase cloud storage so 2,000+
+    page books index reliably inside a 512 MB RAM container.
+    """
+    doc_probe = fitz.open(temp_file_path)
+    total_pages = len(doc_probe)
+    doc_probe.close()
+    _free_fitz_memory()
 
     placeholder_summary = (
-        "Vision OCR is extracting text from this scanned PDF and synthesizing the executive summary in the background..."
-        if is_scanned_pdf
-        else "Executive summary is being synthesized in the background while you explore the document..."
+        "Executive summary is being synthesized in the background while you explore the document..."
     )
 
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO documents (user_id, title, total_pages, summary)
+                VALUES (%s::uuid, %s, %s, %s)
+                RETURNING id, title, total_pages, summary, created_at;
+                """,
+                (user_id, original_title, total_pages, placeholder_summary),
+            )
+            doc_record = cur.fetchone()
+            document_id = str(doc_record["id"])
+        conn.commit()
+
     try:
-        with get_db_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO documents (user_id, title, total_pages, summary)
-                    VALUES (%s::uuid, %s, %s, %s)
-                    RETURNING id, title, total_pages, summary, created_at;
-                    """,
-                    (user_id, original_title, total_pages, placeholder_summary),
-                )
-                doc_record = cur.fetchone()
-                document_id = str(doc_record["id"])
-
-                final_pdf_path = save_pdf_to_storage(temp_file_path, user_id, document_id)
-
-                if not is_scanned_pdf:
-                    with cur.copy(
-                        "COPY document_chunks (document_id, page_number, content) FROM STDIN"
-                    ) as copy:
-                        for chunk in all_chunks:
-                            copy.write_row((
-                                doc_record["id"],
-                                chunk["page_number"],
-                                chunk["content"],
-                            ))
-            conn.commit()
+        final_pdf_path = save_pdf_to_storage(temp_file_path, user_id, document_id)
+    except Exception:
+        cleanup_cancelled_document(document_id, user_id)
+        raise
     finally:
         if os.path.exists(temp_file_path):
             try:
@@ -570,9 +572,64 @@ def ingest_pdf_fast(
             except OSError:
                 pass
 
+    # Stream text extraction & DB COPY in 50-page windows to keep RAM flat
+    total_chunks_inserted = 0
+    head_chunks: list[dict] = []
+    tail_chunks: list[dict] = []
+    page_window = 50
+
+    doc = fitz.open(final_pdf_path)
+    try:
+        for start_idx in range(0, total_pages, page_window):
+            end_idx = min(start_idx + page_window, total_pages)
+            window_chunks: list[dict] = []
+            for page_idx in range(start_idx, end_idx):
+                page_text = doc[page_idx].get_text("text")
+                window_chunks.extend(chunk_page_text(page_text, page_idx + 1))
+
+            if window_chunks:
+                total_chunks_inserted += len(window_chunks)
+                if len(head_chunks) < 15:
+                    needed = 15 - len(head_chunks)
+                    head_chunks.extend(window_chunks[:needed])
+                tail_chunks = (tail_chunks + window_chunks)[-15:]
+
+                with get_db_connection() as conn:
+                    with conn.cursor() as cur:
+                        with cur.copy(
+                            "COPY document_chunks (document_id, page_number, content) FROM STDIN"
+                        ) as copy:
+                            for chunk in window_chunks:
+                                copy.write_row((
+                                    doc_record["id"],
+                                    chunk["page_number"],
+                                    chunk["content"],
+                                ))
+                    conn.commit()
+
+            window_chunks.clear()
+            _free_fitz_memory()
+    finally:
+        doc.close()
+        _free_fitz_memory()
+
+    is_scanned_pdf = total_chunks_inserted == 0
+
     if is_scanned_pdf:
+        ocr_summary = (
+            "Vision OCR is extracting text from this scanned PDF and synthesizing the executive summary in the background..."
+        )
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE documents SET summary = %s WHERE id = %s::uuid;",
+                    (ocr_summary, document_id),
+                )
+            conn.commit()
+        doc_record["summary"] = ocr_summary
+
         update_job_status(
-            document_id, "indexing", 5, f"Starting Vision OCR (0/{total_pages} pages)..."
+            document_id, "indexing", 5, f"Starting Vision OCR (0/{min(total_pages, settings.MAX_OCR_PAGES)} pages)..."
         )
         worker = threading.Thread(
             target=run_background_ocr_and_vectorization,
@@ -581,11 +638,7 @@ def ingest_pdf_fast(
         )
         worker.start()
     else:
-        summary_sample = (
-            all_chunks
-            if len(all_chunks) <= 30
-            else all_chunks[:15] + all_chunks[-15:]
-        )
+        summary_sample = head_chunks + tail_chunks
         update_job_status(document_id, "indexing", 10, "Starting vectorization...")
         worker = threading.Thread(
             target=run_background_vectorization,
@@ -598,7 +651,7 @@ def ingest_pdf_fast(
         "id": document_id,
         "title": doc_record["title"],
         "total_pages": doc_record["total_pages"],
-        "chunks_indexed": len(all_chunks),
+        "chunks_indexed": total_chunks_inserted,
         "summary": doc_record["summary"],
         "created_at": doc_record["created_at"].isoformat(),
         "job": get_job_status(document_id),
