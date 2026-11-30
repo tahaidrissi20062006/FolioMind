@@ -59,8 +59,7 @@ from app.services.pdf_export_service import generate_pdf_bytes
 router = APIRouter()
 ensure_document_source_columns()
 ensure_workspace_org_schema()
-ensure_mindmap_schema()
-ensure_notes_schema()
+
 
 
 def _assert_document_owner(document_id: str, user_id: str) -> dict:

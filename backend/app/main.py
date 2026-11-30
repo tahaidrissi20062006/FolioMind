@@ -9,12 +9,16 @@ from app.api.routes import router
 from app.core.config import settings
 from app.core.database import run_migrations
 from app.core.limiter import limiter
+from app.services.mindmap_service import ensure_mindmap_schema
+from app.services.notes_service import ensure_notes_schema
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     run_migrations()
+    ensure_mindmap_schema()
+    ensure_notes_schema()
     yield
 
 
