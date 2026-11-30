@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User } from '../types';
 import {
   apiFetch,
+  clearStoredToken,
   getStoredToken,
   setStoredToken,
   setUnauthorizedHandler,
@@ -24,13 +25,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(getStoredToken()));
 
   const logout = () => {
-    setStoredToken(null);
+    clearStoredToken();
     setToken(null);
     setUser(null);
   };
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearStoredToken();
       setToken(null);
       setUser(null);
     });
