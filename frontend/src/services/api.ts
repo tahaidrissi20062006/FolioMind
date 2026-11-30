@@ -2,6 +2,21 @@ const RAW_API_URL = (import.meta.env.VITE_API_URL as string | undefined) || '';
 export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, '');
 const TOKEN_KEY = 'foliomind_token';
 
+type UnauthorizedHandler = (() => void) | null;
+let unauthorizedHandler: UnauthorizedHandler = null;
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status = 500) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler): void {
+  unauthorizedHandler = handler;
+}
+
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -28,8 +43,14 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  return fetch(buildApiUrl(path), {
+  const response = await fetch(buildApiUrl(path), {
     ...init,
     headers,
   });
+
+  if (response.status === 401 && unauthorizedHandler) {
+    unauthorizedHandler();
+  }
+
+  return response;
 }
