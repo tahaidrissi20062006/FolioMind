@@ -33,6 +33,14 @@ export interface TranslationSchema {
   tabSummary: string;
   tabStudy: string;
   tabSearch: string;
+  tabMindMap: string;
+  mindMapTitle: string;
+  mindMapDesc: string;
+  mindMapGenerateBtn: string;
+  mindMapGeneratingBtn: string;
+  mindMapTopicPlaceholder: string;
+  mindMapExpandAll: string;
+  mindMapCollapseAll: string;
   noSummary: string;
   emptyChatTitle: string;
   emptyChatDesc: string;
@@ -109,6 +117,14 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabSummary: 'Brief',
     tabStudy: 'Quiz',
     tabSearch: 'Find',
+    tabMindMap: 'Map',
+    mindMapTitle: 'Interactive Knowledge Map',
+    mindMapDesc: 'Visualize core themes, subtopics, and jump directly to cited pages.',
+    mindMapGenerateBtn: 'Generate Map',
+    mindMapGeneratingBtn: 'Mapping Concepts...',
+    mindMapTopicPlaceholder: 'Optional topic focus (leave empty for full document)...',
+    mindMapExpandAll: 'Expand All',
+    mindMapCollapseAll: 'Collapse',
     noSummary: 'No executive summary available for this document.',
     emptyChatTitle: 'Interrogate Your Knowledge Vault',
     emptyChatDesc:
@@ -140,7 +156,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'Drop your PDF here, or click to browse',
     dropzoneSub: 'Instant loading for 30 to 5,000+ page PDFs in English, French & Arabic',
     openGeneralChatBtn: 'Or start chatting with General AI immediately',
-    features: ['Folders & Multi-Session Chats', 'PDF & Web URL Ingestion', 'General AI + Word/PDF Studio'],
+    features: ['Interactive AI Mind Maps', 'Folders & Multi-Session Chats', 'PDF & Web URL Ingestion'],
     jumpTooltip: 'Jump to page',
     copyTooltip: 'Copy response',
     auth: {
@@ -194,6 +210,14 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabSummary: 'Synthèse',
     tabStudy: 'Quiz',
     tabSearch: 'Recherche',
+    tabMindMap: 'Carte',
+    mindMapTitle: 'Carte Mentale Interactive',
+    mindMapDesc: 'Visualisez les thèmes clés, sous-concepts et accédez directement aux pages citées.',
+    mindMapGenerateBtn: 'Générer la carte',
+    mindMapGeneratingBtn: 'Cartographie...',
+    mindMapTopicPlaceholder: 'Sujet précis (laisser vide pour tout le document)...',
+    mindMapExpandAll: 'Tout déplier',
+    mindMapCollapseAll: 'Replier',
     noSummary: 'Aucune synthèse disponible pour ce document.',
     emptyChatTitle: 'Interrogez votre bibliothèque',
     emptyChatDesc:
@@ -225,7 +249,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'Glissez votre PDF ici, ou cliquez pour parcourir',
     dropzoneSub: 'Ouverture instantanée (30 à 5 000+ pages) en Français, Anglais et Arabe',
     openGeneralChatBtn: 'Ou discuter directement avec l’IA Générale',
-    features: ['Dossiers & Sessions Multiples', 'PDF & Articles Web (URL)', 'IA Générale & Export Word/PDF'],
+    features: ['Cartes Mentales Interactives', 'Dossiers & Sessions Multiples', 'PDF & Articles Web (URL)'],
     jumpTooltip: 'Aller à la page',
     copyTooltip: 'Copier la réponse',
     auth: {
@@ -279,6 +303,14 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabSummary: 'الملخص',
     tabStudy: 'الاختبار',
     tabSearch: 'البحث',
+    tabMindMap: 'الخريطة',
+    mindMapTitle: 'الخريطة الذهنية التفاعلية',
+    mindMapDesc: 'استكشف محاور الكتاب وفروعه بصرياً وانتقل بنقرة واحدة إلى الصفحة الموثّقة.',
+    mindMapGenerateBtn: 'توليد الخريطة',
+    mindMapGeneratingBtn: 'جاري بناء الخريطة...',
+    mindMapTopicPlaceholder: 'موضوع محدد اختياري (اتركه فارغاً لكامل الكتاب)...',
+    mindMapExpandAll: 'توسيع الكل',
+    mindMapCollapseAll: 'طيّ الكل',
     noSummary: 'لا يتوفر ملخص تنفيذي لهذا المستند.',
     emptyChatTitle: 'حاور خزنة معرفتك أو اسأل المساعد العام',
     emptyChatDesc:
@@ -310,7 +342,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'اسحب ملف PDF وأفلته هنا، أو انقر للاختيار',
     dropzoneSub: 'فتح فوري للملفات من 30 إلى 5000+ صفحة بالعربية والفرنسية والإنجليزية',
     openGeneralChatBtn: 'أو ابدأ محادثة حرة مع المساعد العام فوراً بدون رفع ملف',
-    features: ['مجلدات وجلسات محادثة متعددة', 'فهرسة PDF وروابط الويب', 'تصدير Word و PDF واختبارات'],
+    features: ['خرائط ذهنية تفاعلية', 'مجلدات وجلسات محادثة متعددة', 'فهرسة PDF وروابط الويب'],
     jumpTooltip: 'الانتقال إلى الصفحة',
     copyTooltip: 'نسخ الإجابة',
     auth: {

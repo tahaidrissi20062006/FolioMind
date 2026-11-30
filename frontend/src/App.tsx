@@ -8,6 +8,7 @@ import {
   Layers,
   Loader2,
   MessageSquare,
+  Network,
   Search,
 } from 'lucide-react';
 import type {
@@ -20,7 +21,9 @@ import type {
   FolderItem,
   JobStatus,
   LangCode,
+  MindMapTree,
   QuizItem,
+  SavedMindMap,
   SearchScope,
 } from './types';
 import { TRANSLATIONS } from './i18n/translations';
@@ -35,6 +38,7 @@ import { ChatTab } from './components/chat/ChatTab';
 import { SummaryTab } from './components/tabs/SummaryTab';
 import { StudyTab } from './components/tabs/StudyTab';
 import { SearchTab } from './components/tabs/SearchTab';
+import { MindMapTab } from './components/tabs/MindMapTab';
 import {
   buildFullChatMarkdown,
   downloadMarkdownFile,
@@ -95,6 +99,11 @@ function WorkspaceApp() {
   const [exactResults, setExactResults] = useState<ExactSearchResult[]>([]);
   const [isSearchingKeywords, setIsSearchingKeywords] = useState(false);
 
+  // Mind Map State
+  const [mindMapTree, setMindMapTree] = useState<MindMapTree | null>(null);
+  const [mindMapTopic, setMindMapTopic] = useState('');
+  const [isGeneratingMindMap, setIsGeneratingMindMap] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -112,6 +121,7 @@ function WorkspaceApp() {
       setSessions([]);
       setActiveSessionId(null);
       setMessages([]);
+      setMindMapTree(null);
       setStandaloneGeneralMode(false);
     }
   }, [user?.id]);
@@ -233,6 +243,22 @@ function WorkspaceApp() {
     }
   };
 
+  const loadSavedMindMapForDoc = async (docId: string, scopeVal: SearchScope) => {
+    try {
+      const effectiveScope = scopeVal === 'all' ? 'all' : 'single';
+      const res = await apiFetch(`/api/documents/${docId}/mindmap?scope=${effectiveScope}`);
+      if (res.ok) {
+        const data: { mindmap: SavedMindMap | null } = await res.json();
+        setMindMapTree(data.mindmap ? data.mindmap.tree : null);
+        setMindMapTopic(data.mindmap?.topic || '');
+      } else {
+        setMindMapTree(null);
+      }
+    } catch {
+      setMindMapTree(null);
+    }
+  };
+
   const loadSessionsForContext = async (docId: string | null) => {
     const endpoint = docId ? `/api/documents/${docId}/sessions` : '/api/general/sessions';
     const res = await apiFetch(endpoint);
@@ -348,6 +374,7 @@ function WorkspaceApp() {
       const fullDoc: DocumentItem = await res.json();
       setStandaloneGeneralMode(false);
       setSelectedDoc(fullDoc);
+      const nextScope: SearchScope = searchScope === 'general' ? 'single' : searchScope;
       if (searchScope === 'general') setSearchScope('single');
       setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
       setPdfPage(1);
@@ -358,8 +385,12 @@ function WorkspaceApp() {
       setIsCardFlipped(false);
       setExactResults([]);
       setLastSearchedTerm('');
+      setMindMapTree(null);
 
-      await loadSessionsForContext(docId);
+      await Promise.all([
+        loadSessionsForContext(docId),
+        loadSavedMindMapForDoc(docId, nextScope),
+      ]);
     } catch (err) {
       console.error('Error loading document details:', err);
     }
@@ -402,7 +433,10 @@ function WorkspaceApp() {
       setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
       const validPage = Math.max(1, Math.min(page, fullDoc.total_pages));
       setPdfPage(validPage);
-      await loadSessionsForContext(docId);
+      await Promise.all([
+        loadSessionsForContext(docId),
+        loadSavedMindMapForDoc(docId, searchScope),
+      ]);
     } catch (err) {
       console.error('Cross-document jump error:', err);
     }
@@ -472,6 +506,33 @@ function WorkspaceApp() {
       alert(err instanceof Error ? err.message : 'Error generating quiz and flashcards.');
     } finally {
       setIsGeneratingStudyKit(false);
+    }
+  };
+
+  const handleGenerateMindMap = async () => {
+    if (!selectedDoc || isGeneratingMindMap) return;
+    setIsGeneratingMindMap(true);
+    try {
+      const effectiveScope = searchScope === 'all' ? 'all' : 'single';
+      const res = await apiFetch(`/api/documents/${selectedDoc.id}/mindmap`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: lang,
+          scope: effectiveScope,
+          topic: mindMapTopic,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.detail || 'Failed to generate mind map');
+      }
+      const data: { mindmap: SavedMindMap } = await res.json();
+      setMindMapTree(data.mindmap.tree);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Error generating mind map.');
+    } finally {
+      setIsGeneratingMindMap(false);
     }
   };
 
@@ -548,6 +609,7 @@ function WorkspaceApp() {
       setQuizQuestions([]);
       setFlashcards([]);
       setExactResults([]);
+      setMindMapTree(null);
       setActiveTab('chat');
       await loadSessionsForContext(newDoc.id);
     } catch (err: unknown) {
@@ -593,6 +655,7 @@ function WorkspaceApp() {
       setQuizQuestions([]);
       setFlashcards([]);
       setExactResults([]);
+      setMindMapTree(null);
       setActiveTab('chat');
       await loadSessionsForContext(newDoc.id);
       return true;
@@ -647,6 +710,7 @@ function WorkspaceApp() {
         } else {
           setSelectedDoc(null);
           setMessages([]);
+          setMindMapTree(null);
         }
       }
     } catch (err) {
@@ -852,11 +916,11 @@ function WorkspaceApp() {
           )}
 
           <section className="w-1/2 min-h-0 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
-            <div className="h-14 px-3.5 border-b border-white/[0.07] flex items-center justify-between gap-2 bg-white/[0.02]">
-              <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/[0.06] shrink-0">
+            <div className="h-14 px-3 border-b border-white/[0.07] flex items-center justify-between gap-2 bg-white/[0.02]">
+              <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/[0.06] overflow-x-auto">
                 <button
                   onClick={() => setActiveTab('chat')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'chat'
                       ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/25'
                       : 'text-slate-400 hover:text-white'
@@ -867,7 +931,7 @@ function WorkspaceApp() {
                 </button>
                 <button
                   onClick={() => setActiveTab('summary')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'summary'
                       ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/25'
                       : 'text-slate-400 hover:text-white'
@@ -877,8 +941,19 @@ function WorkspaceApp() {
                   <span>{t.tabSummary}</span>
                 </button>
                 <button
+                  onClick={() => setActiveTab('mindmap')}
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                    activeTab === 'mindmap'
+                      ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md shadow-fuchsia-600/25'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Network className="w-3.5 h-3.5" />
+                  <span>{t.tabMindMap}</span>
+                </button>
+                <button
                   onClick={() => setActiveTab('study')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'study'
                       ? 'bg-gradient-to-r from-emerald-600 to-cyan-600 text-white shadow-md shadow-emerald-600/25'
                       : 'text-slate-400 hover:text-white'
@@ -889,7 +964,7 @@ function WorkspaceApp() {
                 </button>
                 <button
                   onClick={() => setActiveTab('search')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'search'
                       ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-bold shadow-md shadow-amber-500/25'
                       : 'text-slate-400 hover:text-white'
@@ -900,7 +975,7 @@ function WorkspaceApp() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 {messages.length > 0 && activeTab === 'chat' && !isStreaming && (
                   <>
                     <button
@@ -962,7 +1037,21 @@ function WorkspaceApp() {
               </div>
             </div>
 
-            {activeTab === 'search' ? (
+            {activeTab === 'mindmap' ? (
+              <MindMapTab
+                t={t}
+                lang={lang}
+                selectedDoc={selectedDoc}
+                searchScope={searchScope}
+                mindMapTree={mindMapTree}
+                mindMapTopic={mindMapTopic}
+                setMindMapTopic={setMindMapTopic}
+                isGeneratingMindMap={isGeneratingMindMap}
+                findDocByTitle={findDocByTitle}
+                onGenerateMindMap={handleGenerateMindMap}
+                onJumpToDocumentAndPage={jumpToDocumentAndPage}
+              />
+            ) : activeTab === 'search' ? (
               <SearchTab
                 t={t}
                 lang={lang}

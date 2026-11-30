@@ -1,6 +1,6 @@
 export type LangCode = 'en' | 'fr' | 'ar';
 export type SearchScope = 'single' | 'all' | 'general';
-export type ActiveTab = 'chat' | 'summary' | 'study' | 'search';
+export type ActiveTab = 'chat' | 'summary' | 'study' | 'search' | 'mindmap';
 
 export interface User {
   id: string;
@@ -89,4 +89,35 @@ export interface ExactSearchResult {
   page_number: number;
   match_count: number;
   snippet: string;
+}
+
+export interface MindMapLeaf {
+  id: string;
+  title: string;
+  summary: string;
+  page_number: number;
+  document_title?: string;
+}
+
+export interface MindMapBranch {
+  id: string;
+  title: string;
+  summary: string;
+  page_number: number;
+  document_title?: string;
+  color: string;
+  children: MindMapLeaf[];
+}
+
+export interface MindMapTree {
+  title: string;
+  summary: string;
+  branches: MindMapBranch[];
+}
+
+export interface SavedMindMap {
+  tree: MindMapTree;
+  topic: string;
+  language: string;
+  created_at?: string | null;
 }

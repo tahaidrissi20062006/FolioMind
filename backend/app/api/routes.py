@@ -17,6 +17,11 @@ from app.services.ingestion import (
     get_job_status,
     ingest_pdf_fast,
 )
+from app.services.mindmap_service import (
+    ensure_mindmap_schema,
+    generate_document_mindmap,
+    get_saved_mindmap,
+)
 from app.services.rag_service import (
     clear_chat_history,
     generate_document_summary,
@@ -45,6 +50,7 @@ from app.services.workspace_org import (
 router = APIRouter()
 ensure_document_source_columns()
 ensure_workspace_org_schema()
+ensure_mindmap_schema()
 
 
 def _assert_document_owner(document_id: str, user_id: str) -> dict:
@@ -215,6 +221,49 @@ def wipe_session_messages(
     return {"status": "cleared"}
 
 
+# ==================== MIND MAP ENDPOINTS ====================
+
+class MindMapRequest(BaseModel):
+    language: str = "auto"
+    scope: str = "single"
+    topic: str = ""
+
+
+@router.get("/documents/{document_id}/mindmap")
+def fetch_document_mindmap(
+    document_id: str,
+    scope: str = "single",
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    saved = get_saved_mindmap(current_user["id"], document_id, scope)
+    return {"mindmap": saved}
+
+
+@router.post("/documents/{document_id}/mindmap")
+@limiter.limit("10/minute")
+def build_document_mindmap(
+    request: Request,
+    document_id: str,
+    req: MindMapRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    try:
+        result = generate_document_mindmap(
+            current_user["id"],
+            document_id,
+            req.language,
+            req.scope,
+            req.topic,
+        )
+        return {"mindmap": result}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # ==================== CORE RAG, DOCUMENTS & EXPORT ====================
 
 class ChatRequest(BaseModel):
@@ -351,7 +400,6 @@ def get_document_structured_content(
     document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Return reconstructed page-by-page text for web articles or text-mode viewing."""
     doc = _assert_document_owner(document_id, current_user["id"])
     with get_db_connection() as conn:
         with conn.cursor() as cur:
