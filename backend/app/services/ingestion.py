@@ -1,3 +1,4 @@
+import gc
 import os
 import re
 import time
@@ -23,6 +24,15 @@ LANGUAGE_NAMES = {
 INDEXING_JOBS: dict[str, dict] = {}
 CANCELLED_JOBS: set[str] = set()
 JOBS_LOCK = threading.Lock()
+
+
+def _free_fitz_memory() -> None:
+    """Release MuPDF internal caches and Python garbage to stay within 512 MB RAM."""
+    try:
+        fitz.TOOLS.store_shrink(100)
+    except Exception:
+        pass
+    gc.collect()
 
 
 def get_document_pdf_path(document_id: str, user_id: str | None = None) -> str | None:
@@ -217,7 +227,7 @@ def generate_fast_executive_summary(
 
         pool = ThreadPoolExecutor(max_workers=1)
         try:
-            text = pool.submit(_gen, model_name).result(timeout=20.0)
+            text = pool.submit(_gen, model_name).result(timeout=25.0)
             pool.shutdown(wait=False)
             if text:
                 return text
@@ -267,7 +277,7 @@ def run_background_vectorization(
     language: str,
     start_pct: int = 15,
 ) -> None:
-    """Parallel batch embedding + resilient executive summary."""
+    """Memory-safe batch embedding + resilient executive summary."""
     try:
         if is_job_cancelled(document_id):
             cleanup_cancelled_document(document_id, user_id)
@@ -288,7 +298,7 @@ def run_background_vectorization(
             update_job_status(document_id, "error", 0, "No indexable text found in document.")
             return
 
-        batch_size = 100
+        batch_size = 40
         batches = [
             (idx, db_rows[i : i + batch_size])
             for idx, i in enumerate(range(0, total_rows, batch_size))
@@ -303,10 +313,10 @@ def run_background_vectorization(
             document_id,
             "indexing",
             vec_start,
-            f"Vectorizing {total_rows} chunks in parallel...",
+            f"Vectorizing {total_rows} chunks...",
         )
 
-        with ThreadPoolExecutor(max_workers=5) as executor:
+        with ThreadPoolExecutor(max_workers=2) as executor:
             futures = {
                 executor.submit(embed_single_batch, b_idx, b_rows): b_idx
                 for b_idx, b_rows in batches
@@ -339,6 +349,9 @@ def run_background_vectorization(
                         )
                     conn.commit()
 
+                id_vector_pairs.clear()
+                gc.collect()
+
                 completed_batches += 1
                 pct = vec_start + int((completed_batches / max(1, total_batches)) * vec_span)
                 update_job_status(
@@ -347,6 +360,9 @@ def run_background_vectorization(
                     pct,
                     f"Vectorizing ({completed_batches}/{total_batches} batches)...",
                 )
+
+        db_rows.clear()
+        gc.collect()
 
         if is_job_cancelled(document_id):
             cleanup_cancelled_document(document_id, user_id)
@@ -374,6 +390,8 @@ def run_background_vectorization(
             cleanup_cancelled_document(document_id, user_id)
         else:
             update_job_status(document_id, "error", 0, f"Indexing error: {str(e)}")
+    finally:
+        _free_fitz_memory()
 
 
 def run_background_ocr_and_vectorization(
@@ -384,9 +402,11 @@ def run_background_ocr_and_vectorization(
     total_pages: int,
     language: str,
 ) -> None:
-    """Background Vision OCR pipeline for scanned image-only PDFs."""
-    all_ocr_chunks: list[dict] = []
-    batch_pages = 12
+    """Low-memory Vision OCR pipeline for scanned image-only PDFs."""
+    summary_head_chunks: list[dict] = []
+    summary_tail_chunks: list[dict] = []
+    total_extracted_chunks = 0
+    batch_pages = 4
 
     try:
         doc = fitz.open(pdf_path)
@@ -400,17 +420,18 @@ def run_background_ocr_and_vectorization(
                 rendered_batch: list[tuple[int, bytes, str]] = []
 
                 for p_idx in range(start_idx, end_idx):
-                    pix = doc[p_idx].get_pixmap(dpi=130)
+                    pix = doc[p_idx].get_pixmap(dpi=115)
                     try:
                         img_bytes = pix.tobytes("jpeg")
                         mime_type = "image/jpeg"
                     except Exception:
                         img_bytes = pix.tobytes("png")
                         mime_type = "image/png"
+                    pix = None
                     rendered_batch.append((p_idx + 1, img_bytes, mime_type))
 
                 page_texts: dict[int, str] = {}
-                with ThreadPoolExecutor(max_workers=4) as pool:
+                with ThreadPoolExecutor(max_workers=2) as pool:
                     futures = [
                         pool.submit(_ocr_page_image, p_num, b_data, m_type)
                         for p_num, b_data, m_type in rendered_batch
@@ -420,12 +441,19 @@ def run_background_ocr_and_vectorization(
                         if text:
                             page_texts[p_num] = text
 
+                rendered_batch.clear()
+
                 batch_chunks: list[dict] = []
                 for p_num in sorted(page_texts.keys()):
                     batch_chunks.extend(chunk_page_text(page_texts[p_num], p_num))
 
                 if batch_chunks:
-                    all_ocr_chunks.extend(batch_chunks)
+                    total_extracted_chunks += len(batch_chunks)
+                    if len(summary_head_chunks) < 15:
+                        needed = 15 - len(summary_head_chunks)
+                        summary_head_chunks.extend(batch_chunks[:needed])
+                    summary_tail_chunks = (summary_tail_chunks + batch_chunks)[-15:]
+
                     with get_db_connection() as conn:
                         with conn.cursor() as cur:
                             with cur.copy(
@@ -439,6 +467,10 @@ def run_background_ocr_and_vectorization(
                                     ))
                         conn.commit()
 
+                batch_chunks.clear()
+                page_texts.clear()
+                _free_fitz_memory()
+
                 pct = 5 + int((end_idx / max(1, total_pages)) * 45)
                 update_job_status(
                     document_id,
@@ -448,8 +480,9 @@ def run_background_ocr_and_vectorization(
                 )
         finally:
             doc.close()
+            _free_fitz_memory()
 
-        if not all_ocr_chunks:
+        if total_extracted_chunks == 0:
             update_job_status(
                 document_id,
                 "error",
@@ -458,8 +491,9 @@ def run_background_ocr_and_vectorization(
             )
             return
 
+        summary_sample = summary_head_chunks + summary_tail_chunks
         run_background_vectorization(
-            document_id, user_id, title, total_pages, all_ocr_chunks, language, start_pct=52
+            document_id, user_id, title, total_pages, summary_sample, language, start_pct=52
         )
 
     except Exception as e:
@@ -467,6 +501,8 @@ def run_background_ocr_and_vectorization(
             cleanup_cancelled_document(document_id, user_id)
         else:
             update_job_status(document_id, "error", 0, f"OCR error: {str(e)}")
+    finally:
+        _free_fitz_memory()
 
 
 def ingest_pdf_fast(
@@ -475,17 +511,22 @@ def ingest_pdf_fast(
     user_id: str,
     language: str = "auto",
 ) -> dict:
-    """User-isolated ingestion with Supabase cloud persistence + local cache."""
+    """User-isolated ingestion with Supabase cloud persistence + low-RAM footprint."""
     doc = fitz.open(temp_file_path)
     total_pages = len(doc)
 
     all_chunks = []
-    for page_idx in range(total_pages):
-        page_num = page_idx + 1
-        page_text = doc[page_idx].get_text("text")
-        page_chunks = chunk_page_text(page_text, page_num)
-        all_chunks.extend(page_chunks)
-    doc.close()
+    try:
+        for page_idx in range(total_pages):
+            page_num = page_idx + 1
+            page_text = doc[page_idx].get_text("text")
+            page_chunks = chunk_page_text(page_text, page_num)
+            all_chunks.extend(page_chunks)
+            if page_num % 40 == 0:
+                _free_fitz_memory()
+    finally:
+        doc.close()
+        _free_fitz_memory()
 
     is_scanned_pdf = len(all_chunks) == 0
 
@@ -540,10 +581,15 @@ def ingest_pdf_fast(
         )
         worker.start()
     else:
-        update_job_status(document_id, "indexing", 10, "Starting parallel vectorization...")
+        summary_sample = (
+            all_chunks
+            if len(all_chunks) <= 30
+            else all_chunks[:15] + all_chunks[-15:]
+        )
+        update_job_status(document_id, "indexing", 10, "Starting vectorization...")
         worker = threading.Thread(
             target=run_background_vectorization,
-            args=(document_id, user_id, original_title, total_pages, all_chunks, language, 15),
+            args=(document_id, user_id, original_title, total_pages, summary_sample, language, 15),
             daemon=True,
         )
         worker.start()
