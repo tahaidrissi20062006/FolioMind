@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
+  Bookmark,
   Bot,
   Download,
   Eraser,
@@ -7,11 +9,14 @@ import {
   GraduationCap,
   Layers,
   Loader2,
+  Menu,
   MessageSquare,
   Network,
   Scale,
   ScrollText,
   Search,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import type {
   ActiveTab,
@@ -25,6 +30,7 @@ import type {
   JobStatus,
   LangCode,
   MindMapTree,
+  NoteItem,
   QuizItem,
   ResearchReport,
   SavedMindMap,
@@ -45,6 +51,7 @@ import { SearchTab } from './components/tabs/SearchTab';
 import { MindMapTab } from './components/tabs/MindMapTab';
 import { CompareTab } from './components/tabs/CompareTab';
 import { ReportTab } from './components/tabs/ReportTab';
+import { NotesTab } from './components/tabs/NotesTab';
 import {
   buildFullChatMarkdown,
   downloadMarkdownFile,
@@ -64,6 +71,10 @@ function WorkspaceApp() {
   useEffect(() => {
     localStorage.setItem('foliomind_lang', lang);
   }, [lang]);
+
+  // Mobile & Tablet Responsive Layout State
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'studio' | 'reader'>('studio');
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [folders, setFolders] = useState<FolderItem[]>([]);
@@ -123,6 +134,10 @@ function WorkspaceApp() {
   const [researchReport, setResearchReport] = useState<ResearchReport | null>(null);
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
 
+  // Smart Notes & Bookmarks State
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [isSavingNote, setIsSavingNote] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -143,6 +158,7 @@ function WorkspaceApp() {
       setMindMapTree(null);
       setComparisonResult(null);
       setResearchReport(null);
+      setNotes([]);
       setStandaloneGeneralMode(false);
     }
   }, [user?.id]);
@@ -280,6 +296,52 @@ function WorkspaceApp() {
     }
   };
 
+  const loadNotesForDoc = async (docId: string) => {
+    try {
+      const res = await apiFetch(`/api/documents/${docId}/notes?scope=all`);
+      if (res.ok) {
+        const data: NoteItem[] = await res.json();
+        setNotes(data);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleAddNote = async (payload: {
+    page_number: number;
+    title: string;
+    content: string;
+    tag: 'quote' | 'insight' | 'question' | 'reference';
+  }): Promise<boolean> => {
+    if (!selectedDoc) return false;
+    setIsSavingNote(true);
+    try {
+      const res = await apiFetch(`/api/documents/${selectedDoc.id}/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return false;
+      const created: NoteItem = await res.json();
+      setNotes((prev) => [created, ...prev]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setIsSavingNote(false);
+    }
+  };
+
+  const handleDeleteNote = async (noteId: string) => {
+    try {
+      await apiFetch(`/api/notes/${noteId}`, { method: 'DELETE' });
+      setNotes((prev) => prev.filter((n) => n.id !== noteId));
+    } catch {
+      // ignore
+    }
+  };
+
   const loadSessionsForContext = async (docId: string | null) => {
     const endpoint = docId ? `/api/documents/${docId}/sessions` : '/api/general/sessions';
     const res = await apiFetch(endpoint);
@@ -394,6 +456,7 @@ function WorkspaceApp() {
       if (!res.ok) return;
       const fullDoc: DocumentItem = await res.json();
       setStandaloneGeneralMode(false);
+      setIsMobileSidebarOpen(false);
       setSelectedDoc(fullDoc);
       const nextScope: SearchScope = searchScope === 'general' ? 'single' : searchScope;
       if (searchScope === 'general') setSearchScope('single');
@@ -413,6 +476,7 @@ function WorkspaceApp() {
       await Promise.all([
         loadSessionsForContext(docId),
         loadSavedMindMapForDoc(docId, nextScope),
+        loadNotesForDoc(docId),
       ]);
     } catch (err) {
       console.error('Error loading document details:', err);
@@ -422,6 +486,7 @@ function WorkspaceApp() {
   const openStandaloneGeneralAI = async () => {
     setSelectedDoc(null);
     setStandaloneGeneralMode(true);
+    setIsMobileSidebarOpen(false);
     setSearchScope('general');
     setActiveTab('chat');
     setMessages([]);
@@ -440,6 +505,9 @@ function WorkspaceApp() {
     if (!selectedDoc) return;
     const validPage = Math.max(1, Math.min(page, selectedDoc.total_pages));
     setPdfPage(validPage);
+    if (window.innerWidth < 1024) {
+      setMobilePane('reader');
+    }
   };
 
   const jumpToDocumentAndPage = async (docId: string | undefined, page: number) => {
@@ -456,9 +524,13 @@ function WorkspaceApp() {
       setBackgroundJob(fullDoc.job || { status: 'ready', percent: 100, step: 'Indexed' });
       const validPage = Math.max(1, Math.min(page, fullDoc.total_pages));
       setPdfPage(validPage);
+      if (window.innerWidth < 1024) {
+        setMobilePane('reader');
+      }
       await Promise.all([
         loadSessionsForContext(docId),
         loadSavedMindMapForDoc(docId, searchScope),
+        loadNotesForDoc(docId),
       ]);
     } catch (err) {
       console.error('Cross-document jump error:', err);
@@ -682,6 +754,7 @@ function WorkspaceApp() {
       }
       await fetchDocuments();
       setStandaloneGeneralMode(false);
+      setIsMobileSidebarOpen(false);
       setSelectedDoc(newDoc);
       setSearchScope('single');
       setBackgroundJob(newDoc.job || { status: 'indexing', percent: 15, step: 'Vectorizing...' });
@@ -693,7 +766,8 @@ function WorkspaceApp() {
       setComparisonResult(null);
       setResearchReport(null);
       setActiveTab('chat');
-      await loadSessionsForContext(newDoc.id);
+      setMobilePane('studio');
+      await Promise.all([loadSessionsForContext(newDoc.id), loadNotesForDoc(newDoc.id)]);
     } catch (err: unknown) {
       if (!(err instanceof Error && err.name === 'AbortError')) {
         alert(
@@ -730,6 +804,7 @@ function WorkspaceApp() {
       }
       await fetchDocuments();
       setStandaloneGeneralMode(false);
+      setIsMobileSidebarOpen(false);
       setSelectedDoc(newDoc);
       setSearchScope('single');
       setBackgroundJob(newDoc.job || { status: 'indexing', percent: 15, step: 'Vectorizing...' });
@@ -741,7 +816,8 @@ function WorkspaceApp() {
       setComparisonResult(null);
       setResearchReport(null);
       setActiveTab('chat');
-      await loadSessionsForContext(newDoc.id);
+      setMobilePane('studio');
+      await Promise.all([loadSessionsForContext(newDoc.id), loadNotesForDoc(newDoc.id)]);
       return true;
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'An error occurred while indexing the URL.');
@@ -933,10 +1009,40 @@ function WorkspaceApp() {
     return <AuthScreen lang={lang} setLang={setLang} />;
   }
 
+  const sidebarProps = {
+    t,
+    lang,
+    setLang,
+    user,
+    onLogout: logout,
+    documents,
+    folders,
+    selectedFolderId,
+    setSelectedFolderId,
+    onCreateFolder: handleCreateFolder,
+    onDeleteFolder: handleDeleteFolder,
+    onAssignDocumentFolder: handleAssignDocumentFolder,
+    selectedDoc,
+    standaloneGeneralMode,
+    isUploading,
+    isIngestingUrl,
+    backgroundJob,
+    fileInputRef,
+    onFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) uploadPdfFile(file);
+    },
+    onIngestUrl: ingestWebUrl,
+    onCancelUploadOrIndexing: handleCancelUploadOrIndexing,
+    onOpenStandaloneGeneralAI: openStandaloneGeneralAI,
+    onSelectDocument: selectDocument,
+    onDeleteDocument: handleDeleteDocument,
+  };
+
   return (
     <div
       dir={t.dir}
-      className="relative flex h-screen bg-[#06070C] text-slate-100 overflow-hidden font-sans selection:bg-violet-500/30 selection:text-violet-200"
+      className="relative flex flex-col lg:flex-row h-screen bg-[#06070C] text-slate-100 overflow-hidden font-sans selection:bg-violet-500/30 selection:text-violet-200"
     >
       {/* Ambient Aurora Background Lighting */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -945,68 +1051,134 @@ function WorkspaceApp() {
         <div className="absolute -bottom-32 start-1/3 w-96 h-96 rounded-full bg-fuchsia-600/10 blur-[130px]" />
       </div>
 
-      <Sidebar
-        t={t}
-        lang={lang}
-        setLang={setLang}
-        user={user}
-        onLogout={logout}
-        documents={documents}
-        folders={folders}
-        selectedFolderId={selectedFolderId}
-        setSelectedFolderId={setSelectedFolderId}
-        onCreateFolder={handleCreateFolder}
-        onDeleteFolder={handleDeleteFolder}
-        onAssignDocumentFolder={handleAssignDocumentFolder}
-        selectedDoc={selectedDoc}
-        standaloneGeneralMode={standaloneGeneralMode}
-        isUploading={isUploading}
-        isIngestingUrl={isIngestingUrl}
-        backgroundJob={backgroundJob}
-        fileInputRef={fileInputRef}
-        onFileInputChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) uploadPdfFile(file);
-        }}
-        onIngestUrl={ingestWebUrl}
-        onCancelUploadOrIndexing={handleCancelUploadOrIndexing}
-        onOpenStandaloneGeneralAI={openStandaloneGeneralAI}
-        onSelectDocument={selectDocument}
-        onDeleteDocument={handleDeleteDocument}
-      />
+      {/* Mobile & Tablet Top Header Bar */}
+      <header className="lg:hidden relative z-20 h-12 px-3 border-b border-white/[0.08] bg-[#0B0D15]/95 backdrop-blur-xl flex items-center justify-between gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => setIsMobileSidebarOpen(true)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-slate-200 cursor-pointer shrink-0"
+        >
+          <Menu className="w-4 h-4 text-violet-300" />
+          <span>{t.mobileLibraryBtn}</span>
+          {documents.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-violet-500/25 text-violet-200 text-[10px]">
+              {documents.length}
+            </span>
+          )}
+        </button>
+
+        <div className="min-w-0 flex-1 text-center">
+          <span className="text-xs font-bold text-white truncate block" dir="auto">
+            {selectedDoc
+              ? selectedDoc.title
+              : standaloneGeneralMode
+                ? t.scopeGeneral
+                : 'FolioMind AI'}
+          </span>
+        </div>
+
+        {selectedDoc ? (
+          <div className="flex items-center gap-1 bg-black/50 p-0.5 rounded-xl border border-white/[0.08] shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobilePane('studio')}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                mobilePane === 'studio'
+                  ? 'bg-violet-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>{t.mobileStudioBtn}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane('reader')}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                mobilePane === 'reader'
+                  ? 'bg-cyan-500 text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <BookOpen className="w-3 h-3" />
+              <span>{t.mobileReaderBtn}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="w-12 shrink-0" />
+        )}
+      </header>
+
+      {/* Desktop Fixed Sidebar */}
+      <div className="hidden lg:flex h-full shrink-0">
+        <Sidebar {...sidebarProps} />
+      </div>
+
+      {/* Mobile Slide-Over Drawer Sidebar */}
+      {isMobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+            onClick={() => setIsMobileSidebarOpen(false)}
+          />
+          <div className="relative z-10 flex h-full max-w-[88vw] shadow-2xl">
+            <Sidebar {...sidebarProps} />
+            <button
+              type="button"
+              onClick={() => setIsMobileSidebarOpen(false)}
+              className="absolute top-3 end-3 z-20 p-1.5 rounded-xl bg-black/60 hover:bg-black/80 border border-white/15 text-slate-200 cursor-pointer"
+              aria-label="Close sidebar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {selectedDoc ? (
-        <main className="relative z-10 flex-1 min-h-0 flex p-3 gap-3 overflow-hidden">
-          {selectedDoc.source_type === 'url' ? (
-            <ArticleViewerPane
-              documentId={selectedDoc.id}
-              documentTitle={selectedDoc.title}
-              sourceUrl={selectedDoc.source_url}
-              totalPages={selectedDoc.total_pages}
-              pdfPage={pdfPage}
-              dir={t.dir}
-              pageLabel={t.sectionLabel}
-              openSourceLabel={t.openOriginalUrl}
-              onJumpToPage={jumpToPage}
-            />
-          ) : (
-            <PdfViewerPane
-              documentId={selectedDoc.id}
-              documentTitle={selectedDoc.title}
-              totalPages={selectedDoc.total_pages}
-              pdfPage={pdfPage}
-              dir={t.dir}
-              pageLabel={t.pageLabel}
-              onJumpToPage={jumpToPage}
-            />
-          )}
+        <main className="relative z-10 flex-1 min-h-0 flex p-2 sm:p-3 gap-3 overflow-hidden">
+          {/* Document Reader Pane (50% on Desktop, Switchable Full-Width on Mobile) */}
+          <div
+            className={`${
+              mobilePane === 'reader' ? 'flex' : 'hidden'
+            } lg:flex flex-1 lg:w-1/2 min-h-0 [&>*]:w-full [&>*]:flex-1`}
+          >
+            {selectedDoc.source_type === 'url' ? (
+              <ArticleViewerPane
+                documentId={selectedDoc.id}
+                documentTitle={selectedDoc.title}
+                sourceUrl={selectedDoc.source_url}
+                totalPages={selectedDoc.total_pages}
+                pdfPage={pdfPage}
+                dir={t.dir}
+                pageLabel={t.sectionLabel}
+                openSourceLabel={t.openOriginalUrl}
+                onJumpToPage={jumpToPage}
+              />
+            ) : (
+              <PdfViewerPane
+                documentId={selectedDoc.id}
+                documentTitle={selectedDoc.title}
+                totalPages={selectedDoc.total_pages}
+                pdfPage={pdfPage}
+                dir={t.dir}
+                pageLabel={t.pageLabel}
+                onJumpToPage={jumpToPage}
+              />
+            )}
+          </div>
 
-          <section className="w-1/2 min-h-0 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
-            <div className="h-14 px-3 border-b border-white/[0.07] flex items-center justify-between gap-2 bg-white/[0.02]">
-              <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/[0.06] overflow-x-auto">
+          {/* AI Research Studio Pane (50% on Desktop, Switchable Full-Width on Mobile) */}
+          <section
+            className={`${
+              mobilePane === 'studio' ? 'flex' : 'hidden'
+            } lg:flex w-full lg:w-1/2 min-h-0 rounded-2xl border border-white/[0.08] bg-[#0B0D15]/80 backdrop-blur-xl flex-col overflow-hidden shadow-2xl`}
+          >
+            <div className="h-14 px-2.5 border-b border-white/[0.07] flex items-center justify-between gap-1.5 bg-white/[0.02]">
+              <div className="flex items-center gap-0.5 bg-black/40 p-1 rounded-xl border border-white/[0.06] overflow-x-auto">
                 <button
                   onClick={() => setActiveTab('chat')}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'chat'
                       ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/25'
                       : 'text-slate-400 hover:text-white'
@@ -1017,7 +1189,7 @@ function WorkspaceApp() {
                 </button>
                 <button
                   onClick={() => setActiveTab('summary')}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'summary'
                       ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/25'
                       : 'text-slate-400 hover:text-white'
@@ -1028,7 +1200,7 @@ function WorkspaceApp() {
                 </button>
                 <button
                   onClick={() => setActiveTab('mindmap')}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'mindmap'
                       ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md shadow-fuchsia-600/25'
                       : 'text-slate-400 hover:text-white'
@@ -1039,7 +1211,7 @@ function WorkspaceApp() {
                 </button>
                 <button
                   onClick={() => setActiveTab('compare')}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'compare'
                       ? 'bg-gradient-to-r from-amber-500 to-violet-600 text-white shadow-md shadow-amber-500/20'
                       : 'text-slate-400 hover:text-white'
@@ -1050,7 +1222,7 @@ function WorkspaceApp() {
                 </button>
                 <button
                   onClick={() => setActiveTab('report')}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'report'
                       ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/20'
                       : 'text-slate-400 hover:text-white'
@@ -1060,8 +1232,19 @@ function WorkspaceApp() {
                   <span>{t.tabReport}</span>
                 </button>
                 <button
+                  onClick={() => setActiveTab('notes')}
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                    activeTab === 'notes'
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  <span>{t.tabNotes}</span>
+                </button>
+                <button
                   onClick={() => setActiveTab('study')}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'study'
                       ? 'bg-gradient-to-r from-emerald-600 to-cyan-600 text-white shadow-md shadow-emerald-600/25'
                       : 'text-slate-400 hover:text-white'
@@ -1072,7 +1255,7 @@ function WorkspaceApp() {
                 </button>
                 <button
                   onClick={() => setActiveTab('search')}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                  className={`px-1.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'search'
                       ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-bold shadow-md shadow-amber-500/25'
                       : 'text-slate-400 hover:text-white'
@@ -1094,7 +1277,7 @@ function WorkspaceApp() {
                           `# ${selectedDoc.title}\n\n---\n\n` + buildFullChatMarkdown(messages)
                         );
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-white px-2 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 transition cursor-pointer"
+                      className="hidden sm:inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-white px-2 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 transition cursor-pointer"
                       title="Export conversation (.md)"
                     >
                       <Download className="w-3 h-3" />
@@ -1145,7 +1328,21 @@ function WorkspaceApp() {
               </div>
             </div>
 
-            {activeTab === 'report' ? (
+            {activeTab === 'notes' ? (
+              <NotesTab
+                t={t}
+                lang={lang}
+                selectedDoc={selectedDoc}
+                currentPage={pdfPage}
+                searchScope={searchScope}
+                setSearchScope={setSearchScope}
+                notes={notes}
+                isSavingNote={isSavingNote}
+                onAddNote={handleAddNote}
+                onDeleteNote={handleDeleteNote}
+                onJumpToDocumentAndPage={jumpToDocumentAndPage}
+              />
+            ) : activeTab === 'report' ? (
               <ReportTab
                 t={t}
                 lang={lang}
@@ -1283,7 +1480,7 @@ function WorkspaceApp() {
           </section>
         </main>
       ) : standaloneGeneralMode ? (
-        <main className="relative z-10 flex-1 min-h-0 flex p-3 overflow-hidden">
+        <main className="relative z-10 flex-1 min-h-0 flex p-2 sm:p-3 overflow-hidden">
           <section className="max-w-4xl w-full mx-auto min-h-0 rounded-2xl border border-emerald-500/25 bg-[#0B0D15]/85 backdrop-blur-xl flex flex-col overflow-hidden shadow-2xl">
             <div className="h-14 px-4 border-b border-white/[0.07] flex items-center justify-between bg-white/[0.02]">
               <div className="flex items-center gap-2.5">
@@ -1315,6 +1512,19 @@ function WorkspaceApp() {
                     >
                       <FileText className="w-3 h-3" />
                       <span>Word</span>
+                    </button>
+                    <button
+                      onClick={() =>
+                        exportAsPdf(
+                          'FolioMind General AI',
+                          buildFullChatMarkdown(messages),
+                          lang
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] text-violet-300 hover:text-white px-2 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 transition cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>PDF</span>
                     </button>
                     <button
                       onClick={handleClearChat}

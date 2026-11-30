@@ -1,6 +1,6 @@
 export type LangCode = 'en' | 'fr' | 'ar';
 export type SearchScope = 'single' | 'all' | 'general';
-export type ActiveTab = 'chat' | 'summary' | 'study' | 'search' | 'mindmap' | 'compare' | 'report';
+export type ActiveTab = 'chat' | 'summary' | 'study' | 'search' | 'mindmap' | 'compare' | 'report'| 'notes';
 
 export interface User {
   id: string;
@@ -173,4 +173,14 @@ export interface ResearchReport {
   sections: ReportSection[];
   conclusion: string;
   references: ReportReference[];
+}
+export interface NoteItem {
+  id: string;
+  document_id: string;
+  document_title: string;
+  page_number: number;
+  title: string;
+  content: string;
+  tag: 'quote' | 'insight' | 'question' | 'reference';
+  created_at: string;
 }

@@ -101,6 +101,17 @@ export interface TranslationSchema {
     switchToLogin: string;
     logoutBtn: string;
   };
+  tabNotes: string;
+  notesTitle: string;
+  notesDesc: string;
+  noteTitlePlaceholder: string;
+  noteContentPlaceholder: string;
+  noteSaveBtn: string;
+  noteSavingBtn: string;
+  notesEmpty: string;
+  mobileReaderBtn: string;
+  mobileStudioBtn: string;
+  mobileLibraryBtn: string;
 }
 
 export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
@@ -216,6 +227,17 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
       switchToLogin: 'Already have an account? Sign in',
       logoutBtn: 'Sign Out',
     },
+    tabNotes: 'Notes',
+    notesTitle: 'Smart Notes & Page Bookmarks',
+    notesDesc: 'Save key quotes and research notes linked directly to document pages.',
+    noteTitlePlaceholder: 'Note heading (optional)...',
+    noteContentPlaceholder: 'Write a note or paste an important quote from this page...',
+    noteSaveBtn: 'Save Note',
+    noteSavingBtn: 'Saving...',
+    notesEmpty: 'No saved notes yet. Capture your first quote or insight above.',
+    mobileReaderBtn: 'Reader',
+    mobileStudioBtn: 'AI Studio',
+    mobileLibraryBtn: 'Vault',
   },
   fr: {
     dir: 'ltr',
@@ -329,6 +351,17 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
       switchToLogin: 'Déjà inscrit ? Se connecter',
       logoutBtn: 'Déconnexion',
     },
+    tabNotes: 'Notes',
+  notesTitle: 'Notes Intelligentes & Signets',
+  notesDesc: 'Enregistrez vos citations et notes liées directement aux numéros de pages.',
+  noteTitlePlaceholder: 'Titre de la note (optionnel)...',
+  noteContentPlaceholder: 'Écrivez une note ou collez une citation importante de cette page...',
+  noteSaveBtn: 'Enregistrer',
+  noteSavingBtn: 'Enregistrement...',
+  notesEmpty: 'Aucune note enregistrée. Ajoutez votre première citation ci-dessus.',
+  mobileReaderBtn: 'Lecteur',
+  mobileStudioBtn: 'Studio IA',
+  mobileLibraryBtn: 'Coffre',
   },
   ar: {
     dir: 'rtl',
@@ -442,5 +475,16 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
       switchToLogin: 'لديك حساب بالفعل؟ سجّل الدخول',
       logoutBtn: 'تسجيل الخروج',
     },
+    tabNotes: 'ملاحظاتي',
+  notesTitle: 'دفتر الملاحظات والاقتباسات الذكية',
+  notesDesc: 'احفظ أهم الاقتباسات والفوائد البحثية مربوطة برقم الصفحة للرجوع الفوري.',
+  noteTitlePlaceholder: 'عنوان الفائدة أو الملاحظة (اختياري)...',
+  noteContentPlaceholder: 'اكتب فائدة بحثية أو الصق اقتباساً مهماً من هذه الصفحة...',
+  noteSaveBtn: 'حفظ الملاحظة',
+  noteSavingBtn: 'جاري الحفظ...',
+  notesEmpty: 'لا توجد ملاحظات محفوظة بعد. أضف أول اقتباس أو فائدة أعلاه.',
+  mobileReaderBtn: 'الكتاب',
+  mobileStudioBtn: 'الاستوديو',
+  mobileLibraryBtn: 'المكتبة',
   },
 };

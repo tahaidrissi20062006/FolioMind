@@ -48,11 +48,19 @@ from app.services.workspace_org import (
     rename_session,
     update_folder,
 )
+from app.services.notes_service import (
+    create_user_note,
+    delete_user_note,
+    ensure_notes_schema,
+    list_user_notes,
+)
+from app.services.pdf_export_service import generate_pdf_bytes
 
 router = APIRouter()
 ensure_document_source_columns()
 ensure_workspace_org_schema()
 ensure_mindmap_schema()
+ensure_notes_schema()
 
 
 def _assert_document_owner(document_id: str, user_id: str) -> dict:
@@ -331,6 +339,52 @@ def build_research_report(
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))   
+# ==================== SMART NOTES & BOOKMARKS ENDPOINTS ====================
+
+class NoteCreateRequest(BaseModel):
+    page_number: int = 1
+    title: str = ""
+    content: str
+    tag: str = "quote"
+
+
+@router.get("/documents/{document_id}/notes")
+def get_document_notes(
+    document_id: str,
+    scope: str = "all",
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    return list_user_notes(current_user["id"], document_id, scope)
+
+
+@router.post("/documents/{document_id}/notes")
+def add_document_note(
+    document_id: str,
+    req: NoteCreateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _assert_document_owner(document_id, current_user["id"])
+    try:
+        return create_user_note(
+            current_user["id"],
+            document_id,
+            req.page_number,
+            req.title,
+            req.content,
+            req.tag,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@router.delete("/notes/{note_id}")
+def remove_user_note(
+    note_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    delete_user_note(current_user["id"], note_id)
+    return {"status": "deleted"}
 # ==================== CORE RAG, DOCUMENTS & EXPORT ====================
 
 class ChatRequest(BaseModel):
@@ -372,6 +426,42 @@ def export_word_document(
         return StreamingResponse(
             iter([docx_bytes]),
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={
+                "Content-Disposition": f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_encoded}"
+            },
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+class PdfExportRequest(BaseModel):
+    title: str
+    content: str
+    filename: str = "FolioMind_Export.pdf"
+    language: str = "auto"
+
+
+@router.post("/export/pdf")
+def export_pdf_document(
+    req: PdfExportRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        pdf_bytes = generate_pdf_bytes(req.title, req.content, req.language)
+        safe_ascii = (
+            re.sub(r"[^A-Za-z0-9_.-]+", "_", req.filename).strip("_")
+            or "FolioMind_Export.pdf"
+        )
+        if not safe_ascii.lower().endswith(".pdf"):
+            safe_ascii += ".pdf"
+        raw_utf8 = (
+            req.filename
+            if req.filename.lower().endswith(".pdf")
+            else f"{req.filename}.pdf"
+        )
+        utf8_encoded = quote(raw_utf8)
+
+        return StreamingResponse(
+            iter([pdf_bytes]),
+            media_type="application/pdf",
             headers={
                 "Content-Disposition": f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_encoded}"
             },
