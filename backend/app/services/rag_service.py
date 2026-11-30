@@ -1,8 +1,10 @@
 import json
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Generator
+import fitz  # PyMuPDF
 from google import genai
 from google.genai import types
 from app.core.config import settings
@@ -35,6 +37,28 @@ EXCLUDED_KEYWORDS = (
 _CACHED_MODELS: list[str] | None = None
 _EMBEDDING_CACHE: dict[str, list[float]] = {}
 
+ARABIC_ORDINALS = {
+    "الاولى": 1, "الأولى": 1, "الاول": 1, "الأول": 1,
+    "الثانية": 2, "الثاني": 2,
+    "الثالثة": 3, "الثالث": 3,
+    "الرابعة": 4, "الرابع": 4,
+    "الخامسة": 5, "الخامس": 5,
+    "السادسة": 6, "السادس": 6,
+    "السابعة": 7, "السابع": 7,
+    "الثامنة": 8, "الثامن": 8,
+    "التاسعة": 9, "التاسع": 9,
+    "العاشرة": 10, "العاشر": 10,
+    "الحادية عشرة": 11, "الحادي عشر": 11,
+    "الثانية عشرة": 12, "الثاني عشر": 12,
+    "الثالثة عشرة": 13, "الثالث عشر": 13,
+    "الرابعة عشرة": 14, "الرابع عشر": 14,
+    "الخامسة عشرة": 15, "الخامس عشر": 15,
+    "العشرون": 20, "العشرين": 20,
+    "الثلاثون": 30, "الثلاثين": 30,
+    "الاربعون": 40, "الأربعون": 40, "الاربعين": 40, "الأربعين": 40,
+    "الخمسون": 50, "الخمسين": 50,
+}
+
 LANGUAGE_INSTRUCTIONS = {
     "en": "Respond strictly in English and format all page citations as [p. 42].",
     "fr": "Respond strictly in French and format all page citations as [p. 42].",
@@ -52,6 +76,58 @@ Core Behavioral & Grounding Rules:
 4. Dynamic Follow-ups: At the very end of your response, on a new line, append exactly this tag followed by a valid JSON array of 3 concise, insightful follow-up questions in the same language as your response:
 <<<FOLLOWUPS>>>["Question 1?", "Question 2?", "Question 3?"]
 """
+
+
+def _normalize_digits(text: str) -> str:
+    """Convert Eastern Arabic numerals (٠-٩) to Western digits (0-9)."""
+    trans = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+    return text.translate(trans)
+
+
+def extract_requested_pages(question: str) -> list[int]:
+    """Detect explicit page numbers or Arabic ordinal page names in the user's query."""
+    norm = _normalize_digits(question)
+    pages: set[int] = set()
+
+    # Match ranges like: صفحات 10-15 or pages 10 to 15
+    for m in re.finditer(
+        r"(?:صفح(?:ة|ات)|ص|pages?|pp?\.?)\s*:?\s*(\d{1,4})\s*(?:-|–|إلى|الى|to)\s*(\d{1,4})",
+        norm,
+        flags=re.IGNORECASE,
+    ):
+        start_p, end_p = int(m.group(1)), int(m.group(2))
+        if 1 <= start_p <= end_p and (end_p - start_p) <= 10:
+            pages.update(range(start_p, end_p + 1))
+
+    # Match single page numbers like: صفحة 10, الصفحة 10, ص: 10, page 10, p. 10
+    for m in re.finditer(
+        r"(?:الصفحة|صفحة|ص|page|p\.)\s*:?\s*(\d{1,4})\b",
+        norm,
+        flags=re.IGNORECASE,
+    ):
+        p = int(m.group(1))
+        if p >= 1:
+            pages.add(p)
+
+    # Match Arabic ordinal words like: الصفحة العاشرة, الصفحة الأولى
+    if re.search(r"(?:الصفحة|صفحة)", norm):
+        for word, num in ARABIC_ORDINALS.items():
+            if word in norm:
+                pages.add(num)
+
+    return sorted(pages)
+
+
+def is_broad_document_query(question: str) -> bool:
+    """Detect requests spanning the entire document (quizzes, full summaries, chapter lists)."""
+    q = question.lower()
+    broad_keywords = (
+        "اختبار", "أسئلة", "اسئلة", "quiz", "test my",
+        "محتوى هذا المستند", "محتوى المستند", "محتوى الكتاب",
+        "فهرس", "الأبواب", "الابواب", "الفصول", "chapters",
+        "لخص الكتاب", "ملخص شامل", "أهم أفكار", "core thesis",
+    )
+    return any(kw in q for kw in broad_keywords)
 
 
 def save_chat_message(
@@ -187,6 +263,70 @@ def get_candidate_models() -> list[str]:
     return _CACHED_MODELS
 
 
+def _ocr_single_page_on_demand(document_id: str, page_number: int) -> list[dict]:
+    """Extract and store text for a specific PDF page on demand if missing from DB."""
+    pdf_path = os.path.join(settings.UPLOAD_DIR, f"{document_id}.pdf")
+    if not os.path.exists(pdf_path):
+        return []
+
+    try:
+        doc = fitz.open(pdf_path)
+        if page_number < 1 or page_number > len(doc):
+            doc.close()
+            return []
+
+        page = doc[page_number - 1]
+        extracted_text = page.get_text("text").strip()
+
+        if not extracted_text:
+            pix = page.get_pixmap(dpi=150)
+            img_bytes = pix.tobytes("jpeg")
+            prompt = (
+                "Extract all readable text from this scanned book page accurately and verbatim. "
+                "Preserve natural reading order, headings, and paragraphs. "
+                "Do not add any commentary or markdown fences."
+            )
+            for model_name in get_candidate_models()[:2]:
+                try:
+                    res = client.models.generate_content(
+                        model=model_name,
+                        contents=[
+                            types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                            prompt,
+                        ],
+                        config=types.GenerateContentConfig(temperature=0.0),
+                    )
+                    if res.text and res.text.strip():
+                        extracted_text = res.text.strip()
+                        break
+                except Exception:
+                    continue
+        doc.close()
+
+        if not extracted_text:
+            return []
+
+        cleaned = re.sub(r"\s+", " ", extracted_text.replace("\x00", "")).strip()
+        inserted: list[dict] = []
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO document_chunks (document_id, page_number, content)
+                    VALUES (%s::uuid, %s, %s)
+                    RETURNING id, page_number, section_title, content, 1.0::FLOAT AS score;
+                    """,
+                    (document_id, page_number, cleaned),
+                )
+                row = cur.fetchone()
+                if row:
+                    inserted.append(row)
+            conn.commit()
+        return inserted
+    except Exception:
+        return []
+
+
 def _embed_query_fast(question: str) -> list[float] | None:
     """Generate or fetch cached query embedding with a strict 8s timeout."""
     cache_key = question.strip().lower()
@@ -218,12 +358,74 @@ def _embed_query_fast(question: str) -> list[float] | None:
 
 
 def retrieve_hybrid_context(document_id: str, question: str, match_count: int = 6) -> list[dict]:
-    """Execute RRF hybrid search combining vector embeddings and GIN full-text search."""
-    query_vector = _embed_query_fast(question)
-    candidate_limit = match_count * 2
+    """Execute page-aware retrieval, stratified sampling, or RRF hybrid search."""
+    requested_pages = extract_requested_pages(question)
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
+            # 1. Direct lookup if the user explicitly requested specific page numbers
+            if requested_pages:
+                cur.execute(
+                    """
+                    SELECT id, page_number, section_title, content, 1.0::FLOAT AS score
+                    FROM document_chunks
+                    WHERE document_id = %s::uuid AND page_number = ANY(%s)
+                    ORDER BY page_number ASC, id ASC;
+                    """,
+                    (document_id, requested_pages),
+                )
+                page_rows = cur.fetchall()
+
+                found_pages = {r["page_number"] for r in page_rows}
+                for p in requested_pages:
+                    if p not in found_pages:
+                        page_rows.extend(_ocr_single_page_on_demand(document_id, p))
+
+                if page_rows:
+                    page_rows.sort(key=lambda r: (r["page_number"], r["id"]))
+                    return page_rows[:10]
+
+            # 2. Stratified sampling across the entire book for broad quiz/summary prompts
+            if is_broad_document_query(question):
+                cur.execute(
+                    """
+                    WITH ranked AS (
+                        SELECT
+                            id,
+                            page_number,
+                            section_title,
+                            content,
+                            ROW_NUMBER() OVER (ORDER BY page_number ASC, id ASC) AS rn,
+                            COUNT(*) OVER () AS total_cnt
+                        FROM document_chunks
+                        WHERE document_id = %s::uuid
+                    )
+                    SELECT id, page_number, section_title, content, 0.85::FLOAT AS score
+                    FROM ranked
+                    WHERE total_cnt <= 8
+                       OR rn IN (
+                           1,
+                           GREATEST(1, total_cnt / 7),
+                           GREATEST(1, (total_cnt * 2) / 7),
+                           GREATEST(1, (total_cnt * 3) / 7),
+                           GREATEST(1, (total_cnt * 4) / 7),
+                           GREATEST(1, (total_cnt * 5) / 7),
+                           GREATEST(1, (total_cnt * 6) / 7),
+                           total_cnt
+                       )
+                    ORDER BY page_number ASC, id ASC
+                    LIMIT 8;
+                    """,
+                    (document_id,),
+                )
+                stratified = cur.fetchall()
+                if stratified:
+                    return stratified
+
+            # 3. Standard Hybrid RRF (Semantic Vector + GIN Keyword Search)
+            query_vector = _embed_query_fast(question)
+            candidate_limit = match_count * 2
+
             if query_vector is not None:
                 vector_str = f"[{','.join(map(str, query_vector))}]"
                 cur.execute(
