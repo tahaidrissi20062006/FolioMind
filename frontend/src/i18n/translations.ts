@@ -35,6 +35,7 @@ export interface TranslationSchema {
   tabSearch: string;
   tabMindMap: string;
   tabCompare: string;
+  tabReport: string;
   mindMapTitle: string;
   mindMapDesc: string;
   mindMapGenerateBtn: string;
@@ -50,6 +51,16 @@ export interface TranslationSchema {
   compareSideAPlaceholder: string;
   compareSideBPlaceholder: string;
   evidenceMatrixTitle: string;
+  reportTitle: string;
+  reportDesc: string;
+  reportGenerateBtn: string;
+  reportGeneratingBtn: string;
+  reportTopicPlaceholder: string;
+  reportAbstractLabel: string;
+  reportConclusionLabel: string;
+  reportReferencesLabel: string;
+  reportEditBtn: string;
+  reportDoneEditBtn: string;
   noSummary: string;
   emptyChatTitle: string;
   emptyChatDesc: string;
@@ -128,6 +139,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabSearch: 'Find',
     tabMindMap: 'Map',
     tabCompare: 'Compare',
+    tabReport: 'Report',
     mindMapTitle: 'Interactive Knowledge Map',
     mindMapDesc: 'Visualize core themes, subtopics, and jump directly to cited pages.',
     mindMapGenerateBtn: 'Generate Map',
@@ -143,6 +155,16 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     compareSideAPlaceholder: 'Side A / Source A (optional)',
     compareSideBPlaceholder: 'Side B / Source B (optional)',
     evidenceMatrixTitle: 'Cited Evidence Matrix',
+    reportTitle: 'AI Research Report Builder',
+    reportDesc: 'Generate editable, page-cited research papers and export to Word or PDF.',
+    reportGenerateBtn: 'Build Report',
+    reportGeneratingBtn: 'Drafting Report...',
+    reportTopicPlaceholder: 'Research title or thesis statement to draft...',
+    reportAbstractLabel: 'Executive Abstract',
+    reportConclusionLabel: 'Conclusion',
+    reportReferencesLabel: 'Cited Page References',
+    reportEditBtn: 'Edit Text',
+    reportDoneEditBtn: 'Done',
     noSummary: 'No executive summary available for this document.',
     emptyChatTitle: 'Interrogate Your Knowledge Vault',
     emptyChatDesc:
@@ -174,7 +196,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'Drop your PDF here, or click to browse',
     dropzoneSub: 'Instant loading for 30 to 5,000+ page PDFs in English, French & Arabic',
     openGeneralChatBtn: 'Or start chatting with General AI immediately',
-    features: ['Comparative Evidence Matrix', 'Interactive AI Mind Maps', 'PDF & Web URL Ingestion'],
+    features: ['AI Research Report Builder', 'Comparative Evidence Matrix', 'PDF & Web URL Ingestion'],
     jumpTooltip: 'Jump to page',
     copyTooltip: 'Copy response',
     auth: {
@@ -230,6 +252,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabSearch: 'Recherche',
     tabMindMap: 'Carte',
     tabCompare: 'Comparer',
+    tabReport: 'Rapport',
     mindMapTitle: 'Carte Mentale Interactive',
     mindMapDesc: 'Visualisez les thèmes clés, sous-concepts et accédez directement aux pages citées.',
     mindMapGenerateBtn: 'Générer la carte',
@@ -245,6 +268,16 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     compareSideAPlaceholder: 'Volet A / Source A (optionnel)',
     compareSideBPlaceholder: 'Volet B / Source B (optionnel)',
     evidenceMatrixTitle: 'Matrice des Preuves Citées',
+    reportTitle: 'Générateur de Rapports Académiques',
+    reportDesc: 'Rédigez un rapport structuré, modifiable et cité par page, exportable en Word/PDF.',
+    reportGenerateBtn: 'Rédiger',
+    reportGeneratingBtn: 'Rédaction...',
+    reportTopicPlaceholder: 'Sujet ou problématique du rapport de recherche...',
+    reportAbstractLabel: 'Résumé Exécutif',
+    reportConclusionLabel: 'Conclusion',
+    reportReferencesLabel: 'Références Citées',
+    reportEditBtn: 'Modifier',
+    reportDoneEditBtn: 'Terminer',
     noSummary: 'Aucune synthèse disponible pour ce document.',
     emptyChatTitle: 'Interrogez votre bibliothèque',
     emptyChatDesc:
@@ -276,7 +309,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'Glissez votre PDF ici, ou cliquez pour parcourir',
     dropzoneSub: 'Ouverture instantanée (30 à 5 000+ pages) en Français, Anglais et Arabe',
     openGeneralChatBtn: 'Ou discuter directement avec l’IA Générale',
-    features: ['Matrice Comparative de Preuves', 'Cartes Mentales Interactives', 'PDF & Articles Web (URL)'],
+    features: ['Générateur de Rapports IA', 'Matrice Comparative de Preuves', 'PDF & Articles Web (URL)'],
     jumpTooltip: 'Aller à la page',
     copyTooltip: 'Copier la réponse',
     auth: {
@@ -332,6 +365,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     tabSearch: 'البحث',
     tabMindMap: 'الخريطة',
     tabCompare: 'المقارنة',
+    tabReport: 'تقرير بحثي',
     mindMapTitle: 'الخريطة الذهنية التفاعلية',
     mindMapDesc: 'استكشف محاور الكتاب وفروعه بصرياً وانتقل بنقرة واحدة إلى الصفحة الموثّقة.',
     mindMapGenerateBtn: 'توليد الخريطة',
@@ -347,6 +381,16 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     compareSideAPlaceholder: 'الطرف الأول / مصدر أ (اختياري)',
     compareSideBPlaceholder: 'الطرف الثاني / مصدر ب (اختياري)',
     evidenceMatrixTitle: 'مصفوفة الأدلة والاقتباسات الموثّقة',
+    reportTitle: 'مُنشئ الأبحاث والتقارير الموثّقة',
+    reportDesc: 'ولّد بحثاً أكاديمياً متكاملاً قابلاً للتعديل مع مراجع الصفحات وتصديره إلى Word وPDF.',
+    reportGenerateBtn: 'توليد التقرير',
+    reportGeneratingBtn: 'جاري صياغة البحث...',
+    reportTopicPlaceholder: 'عنوان البحث أو الإشكالية المراد تحرير تقرير حولها...',
+    reportAbstractLabel: 'الملخص التنفيذي',
+    reportConclusionLabel: 'الخاتمة',
+    reportReferencesLabel: 'فهرس المراجع والصفحات الموثّقة',
+    reportEditBtn: 'تعديل النص',
+    reportDoneEditBtn: 'حفظ التعديل',
     noSummary: 'لا يتوفر ملخص تنفيذي لهذا المستند.',
     emptyChatTitle: 'حاور خزنة معرفتك أو اسأل المساعد العام',
     emptyChatDesc:
@@ -378,7 +422,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     dropzoneTitle: 'اسحب ملف PDF وأفلته هنا، أو انقر للاختيار',
     dropzoneSub: 'فتح فوري للملفات من 30 إلى 5000+ صفحة بالعربية والفرنسية والإنجليزية',
     openGeneralChatBtn: 'أو ابدأ محادثة حرة مع المساعد العام فوراً بدون رفع ملف',
-    features: ['مقارنة المصادر ومصفوفة الأدلة', 'خرائط ذهنية تفاعلية', 'فهرسة PDF وروابط الويب'],
+    features: ['مُنشئ الأبحاث والتقارير الموثّقة', 'مقارنة المصادر ومصفوفة الأدلة', 'فهرسة PDF وروابط الويب'],
     jumpTooltip: 'الانتقال إلى الصفحة',
     copyTooltip: 'نسخ الإجابة',
     auth: {

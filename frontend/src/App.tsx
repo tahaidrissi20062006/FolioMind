@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Network,
   Scale,
+  ScrollText,
   Search,
 } from 'lucide-react';
 import type {
@@ -25,6 +26,7 @@ import type {
   LangCode,
   MindMapTree,
   QuizItem,
+  ResearchReport,
   SavedMindMap,
   SearchScope,
 } from './types';
@@ -42,6 +44,7 @@ import { StudyTab } from './components/tabs/StudyTab';
 import { SearchTab } from './components/tabs/SearchTab';
 import { MindMapTab } from './components/tabs/MindMapTab';
 import { CompareTab } from './components/tabs/CompareTab';
+import { ReportTab } from './components/tabs/ReportTab';
 import {
   buildFullChatMarkdown,
   downloadMarkdownFile,
@@ -114,6 +117,12 @@ function WorkspaceApp() {
   const [comparisonResult, setComparisonResult] = useState<ComparisonResult | null>(null);
   const [isComparing, setIsComparing] = useState(false);
 
+  // Research Report Builder State
+  const [reportTopic, setReportTopic] = useState('');
+  const [reportStyle, setReportStyle] = useState<'academic' | 'executive' | 'literature'>('academic');
+  const [researchReport, setResearchReport] = useState<ResearchReport | null>(null);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -133,6 +142,7 @@ function WorkspaceApp() {
       setMessages([]);
       setMindMapTree(null);
       setComparisonResult(null);
+      setResearchReport(null);
       setStandaloneGeneralMode(false);
     }
   }, [user?.id]);
@@ -398,6 +408,7 @@ function WorkspaceApp() {
       setLastSearchedTerm('');
       setMindMapTree(null);
       setComparisonResult(null);
+      setResearchReport(null);
 
       await Promise.all([
         loadSessionsForContext(docId),
@@ -577,6 +588,34 @@ function WorkspaceApp() {
     }
   };
 
+  const handleGenerateReport = async () => {
+    if (!selectedDoc || !reportTopic.trim() || isGeneratingReport) return;
+    setIsGeneratingReport(true);
+    try {
+      const effectiveScope = searchScope === 'single' ? 'single' : 'all';
+      const res = await apiFetch(`/api/documents/${selectedDoc.id}/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: reportTopic.trim(),
+          report_style: reportStyle,
+          language: lang,
+          scope: effectiveScope,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.detail || 'Failed to generate research report');
+      }
+      const data: { report: ResearchReport } = await res.json();
+      setResearchReport(data.report);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Error generating research report.');
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
+
   const handleRunExactSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!selectedDoc || !keywordQuery.trim() || isSearchingKeywords) return;
@@ -652,6 +691,7 @@ function WorkspaceApp() {
       setExactResults([]);
       setMindMapTree(null);
       setComparisonResult(null);
+      setResearchReport(null);
       setActiveTab('chat');
       await loadSessionsForContext(newDoc.id);
     } catch (err: unknown) {
@@ -699,6 +739,7 @@ function WorkspaceApp() {
       setExactResults([]);
       setMindMapTree(null);
       setComparisonResult(null);
+      setResearchReport(null);
       setActiveTab('chat');
       await loadSessionsForContext(newDoc.id);
       return true;
@@ -755,6 +796,7 @@ function WorkspaceApp() {
           setMessages([]);
           setMindMapTree(null);
           setComparisonResult(null);
+          setResearchReport(null);
         }
       }
     } catch (err) {
@@ -1007,6 +1049,17 @@ function WorkspaceApp() {
                   <span>{t.tabCompare}</span>
                 </button>
                 <button
+                  onClick={() => setActiveTab('report')}
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                    activeTab === 'report'
+                      ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/20'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <ScrollText className="w-3.5 h-3.5" />
+                  <span>{t.tabReport}</span>
+                </button>
+                <button
                   onClick={() => setActiveTab('study')}
                   className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
                     activeTab === 'study'
@@ -1092,7 +1145,25 @@ function WorkspaceApp() {
               </div>
             </div>
 
-            {activeTab === 'compare' ? (
+            {activeTab === 'report' ? (
+              <ReportTab
+                t={t}
+                lang={lang}
+                selectedDoc={selectedDoc}
+                searchScope={searchScope}
+                setSearchScope={setSearchScope}
+                reportTopic={reportTopic}
+                setReportTopic={setReportTopic}
+                reportStyle={reportStyle}
+                setReportStyle={setReportStyle}
+                researchReport={researchReport}
+                setResearchReport={setResearchReport}
+                isGeneratingReport={isGeneratingReport}
+                findDocByTitle={findDocByTitle}
+                onGenerateReport={handleGenerateReport}
+                onJumpToDocumentAndPage={jumpToDocumentAndPage}
+              />
+            ) : activeTab === 'compare' ? (
               <CompareTab
                 t={t}
                 lang={lang}

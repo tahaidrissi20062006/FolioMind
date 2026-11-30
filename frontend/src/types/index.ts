@@ -1,6 +1,6 @@
 export type LangCode = 'en' | 'fr' | 'ar';
 export type SearchScope = 'single' | 'all' | 'general';
-export type ActiveTab = 'chat' | 'summary' | 'study' | 'search' | 'mindmap' | 'compare';
+export type ActiveTab = 'chat' | 'summary' | 'study' | 'search' | 'mindmap' | 'compare' | 'report';
 
 export interface User {
   id: string;
@@ -148,4 +148,29 @@ export interface ComparisonResult {
   overview: string;
   comparison_rows: ComparisonRow[];
   evidence_items: EvidenceItem[];
+}
+export interface ReportCitation {
+  document_title: string;
+  page_number: number;
+}
+
+export interface ReportSection {
+  id: string;
+  heading: string;
+  content: string;
+  citations: ReportCitation[];
+}
+
+export interface ReportReference {
+  document_title: string;
+  page_number: number;
+  note: string;
+}
+
+export interface ResearchReport {
+  title: string;
+  abstract: string;
+  sections: ReportSection[];
+  conclusion: string;
+  references: ReportReference[];
 }
