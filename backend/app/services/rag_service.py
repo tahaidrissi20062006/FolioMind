@@ -362,8 +362,8 @@ User Message: {question}
             )
 
     contents = formatted_history + [
-        types.Content(role=role_or_user := "user", parts=[types.Part.from_text(text=user_prompt)])
-    ]
+    types.Content(role="user", parts=[types.Part.from_text(text=user_prompt)])
+]
 
     full_visible_text = ""
     saved_followups: list[str] = []
