@@ -941,3 +941,146 @@ Document Excerpts:
         conn.commit()
 
     return summary_text
+def generate_study_kit(
+    document_id: str,
+    language: str = "auto",
+    scope: str = "single",
+    topic: str = "",
+) -> dict:
+    """Generate an interactive 5-question MCQ quiz and 6 flashcards grounded in the document(s)."""
+    if topic.strip():
+        rows = retrieve_hybrid_context(document_id, topic.strip(), match_count=8, scope=scope)
+    else:
+        rows = retrieve_hybrid_context(
+            document_id,
+            "أنشئ اختباراً شاملاً وأهم المفاهيم في محتوى الكتاب",
+            match_count=8,
+            scope=scope,
+        )
+
+    if not rows:
+        raise RuntimeError(
+            "لا توجد نصوص مفهرسة بعد لهذا المستند. انتظر اكتمال الاستخراج ثم أعد المحاولة."
+            if language == "ar"
+            else "No indexed text is available yet for this document."
+        )
+
+    excerpts = "\n\n---\n\n".join(
+        [
+            f"[Document: {r.get('document_title', '')} | Page {r['page_number']}]\n{r['content']}"
+            for r in rows
+        ]
+    )
+
+    target_lang = (
+        "Arabic"
+        if language == "ar"
+        else "French"
+        if language == "fr"
+        else "English"
+        if language == "en"
+        else "the exact same language as the document excerpts"
+    )
+
+    prompt = f"""
+You are an expert academic tutor. Based strictly on the Document Excerpts below, create an interactive study kit in {target_lang} containing:
+1. "quiz": Exactly 5 multiple-choice questions testing deep comprehension of the text. Each item must have:
+   - "question": string
+   - "options": array of exactly 4 distinct answer choices (strings, without A/B/C/D prefixes)
+   - "correct_index": integer (0, 1, 2, or 3) indicating the single correct option
+   - "explanation": concise explanation proving why the answer is correct based on the text
+   - "page_number": integer page number from the excerpt
+   - "document_title": exact document title string from the excerpt header
+2. "flashcards": Exactly 6 concise study flashcards covering key concepts, definitions, or rules. Each item must have:
+   - "front": clear question, term, or prompt (string)
+   - "back": accurate, concise answer or definition (string)
+   - "page_number": integer page number from the excerpt
+   - "document_title": exact document title string from the excerpt header
+
+Return ONLY valid JSON matching this exact structure (no markdown fences, no commentary):
+{{
+  "quiz": [
+    {{
+      "question": "...",
+      "options": ["...", "...", "...", "..."],
+      "correct_index": 0,
+      "explanation": "...",
+      "page_number": 1,
+      "document_title": "..."
+    }}
+  ],
+  "flashcards": [
+    {{
+      "front": "...",
+      "back": "...",
+      "page_number": 1,
+      "document_title": "..."
+    }}
+  ]
+}}
+
+Document Excerpts:
+{excerpts}
+"""
+
+    raw_output = ""
+    for model_name in get_candidate_models():
+        try:
+            res = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.2,
+                    response_mime_type="application/json",
+                ),
+            )
+            if res.text and res.text.strip():
+                raw_output = res.text.strip()
+                break
+        except Exception:
+            continue
+
+    if not raw_output:
+        raise RuntimeError("Failed to generate interactive quiz and flashcards.")
+
+    json_match = re.search(r"\{.*\}", raw_output, flags=re.DOTALL)
+    if not json_match:
+        raise RuntimeError("Invalid JSON format returned by model.")
+
+    parsed = json.loads(json_match.group(0))
+    quiz = parsed.get("quiz", [])
+    flashcards = parsed.get("flashcards", [])
+
+    # Normalize & validate items
+    clean_quiz = []
+    for item in quiz[:6]:
+        opts = item.get("options", [])
+        if isinstance(opts, list) and len(opts) >= 2:
+            clean_quiz.append(
+                {
+                    "question": str(item.get("question", "")),
+                    "options": [str(o) for o in opts[:4]],
+                    "correct_index": int(item.get("correct_index", 0)),
+                    "explanation": str(item.get("explanation", "")),
+                    "page_number": int(item.get("page_number", rows[0]["page_number"])),
+                    "document_title": str(
+                        item.get("document_title", rows[0].get("document_title", ""))
+                    ),
+                }
+            )
+
+    clean_cards = []
+    for card in flashcards[:8]:
+        if card.get("front") and card.get("back"):
+            clean_cards.append(
+                {
+                    "front": str(card.get("front", "")),
+                    "back": str(card.get("back", "")),
+                    "page_number": int(card.get("page_number", rows[0]["page_number"])),
+                    "document_title": str(
+                        card.get("document_title", rows[0].get("document_title", ""))
+                    ),
+                }
+            )
+
+    return {"quiz": clean_quiz, "flashcards": clean_cards}

@@ -16,6 +16,7 @@ from app.services.rag_service import (
     get_chat_history,
     clear_chat_history,
     generate_document_summary,
+    generate_study_kit,
 )
 
 router = APIRouter()
@@ -122,6 +123,18 @@ def regenerate_document_summary(document_id: str, req: SummaryRequest):
     try:
         summary = generate_document_summary(document_id, req.language)
         return {"summary": summary}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+class StudyKitRequest(BaseModel):
+    language: str = "auto"
+    scope: str = "single"
+    topic: str = ""
+
+
+@router.post("/documents/{document_id}/study-kit")
+def create_document_study_kit(document_id: str, req: StudyKitRequest):
+    try:
+        return generate_study_kit(document_id, req.language, req.scope, req.topic)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
