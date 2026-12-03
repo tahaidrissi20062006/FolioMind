@@ -5,7 +5,7 @@ from google import genai
 from google.genai import types
 from app.core.config import settings
 from app.core.database import get_db_connection
-from app.services.gemini_client import get_candidate_models
+from app.services.foliomind_ai import get_candidate_models
 from app.services.retrieval_service import retrieve_hybrid_context
 from app.services.study_service import LANGUAGE_INSTRUCTIONS
 
@@ -13,7 +13,7 @@ from app.services.study_service import LANGUAGE_INSTRUCTIONS
 def _norm_title(text: str) -> str:
     cleaned = re.sub(r"\.pdf$", "", text.strip(), flags=re.IGNORECASE)
     cleaned = re.sub(r"[_\-\.\(\)]+", " ", cleaned)
-    cleaned = re.sub(r"[أإآ]", "ا", cleaned)
+    cleaned = re.sub(r"[Ø£Ø¥Ø¢]", "Ø§", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip().lower()
 
 
@@ -264,7 +264,7 @@ Excerpts:
 """
 
     api_key = getattr(settings, "GEMINI_API_KEY", None) or os.getenv("GEMINI_API_KEY")
-    client = genai.Client(api_key=api_key)
+    from app.services.foliomind_ai import client
 
     last_error = None
     parsed = None

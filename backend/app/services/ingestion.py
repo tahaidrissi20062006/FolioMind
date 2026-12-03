@@ -8,7 +8,7 @@ import fitz  # PyMuPDF
 from google.genai import types
 from app.core.config import settings
 from app.core.database import get_db_connection
-from app.services.gemini_client import client, get_candidate_models
+from app.services.foliomind_ai import client, get_candidate_models
 from app.services.storage_service import (
     delete_pdf_from_storage,
     resolve_pdf_local_path,

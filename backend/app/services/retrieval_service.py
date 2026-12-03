@@ -2,7 +2,7 @@ import re
 import fitz  # PyMuPDF
 from google.genai import types
 from app.core.database import get_db_connection
-from app.services.gemini_client import client, embed_query_fast, get_candidate_models
+from app.services.foliomind_ai import client, embed_query_fast, get_candidate_models
 from app.services.storage_service import resolve_pdf_local_path
 
 ARABIC_ORDINALS = {

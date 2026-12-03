@@ -4,7 +4,7 @@ import time
 from typing import Generator
 from google.genai import types
 from app.core.database import get_db_connection
-from app.services.gemini_client import get_candidate_models, open_stream_with_fallback
+from app.services.foliomind_ai import get_candidate_models, open_general_cloud_stream, open_stream_with_fallback
 from app.services.retrieval_service import retrieve_hybrid_context, search_exact_phrases
 from app.services.study_service import (
     LANGUAGE_INSTRUCTIONS,
@@ -370,7 +370,7 @@ User Message: {question}
     active_model: str | None = None
 
     try:
-        active_model, first_chunk, iterator = open_stream_with_fallback(
+        active_model, first_chunk, iterator = (open_general_cloud_stream if is_general else open_stream_with_fallback)(
             contents, full_system_instruction, temperature=temperature
         )
         yield f"data: {json.dumps({'type': 'meta', 'model': active_model}, ensure_ascii=False)}\n\n"

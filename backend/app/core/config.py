@@ -1,10 +1,15 @@
-from pydantic_settings import BaseSettings
+﻿from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    GEMINI_API_KEY: str
+    GEMINI_API_KEY: str = ""
     DATABASE_URL: str
     UPLOAD_DIR: str = "storage/pdfs"
+
+    # Custom GlobalAI Engine Configuration
+    FOLIOMIND_AI_BASE_URL: str = "http://localhost:8000/v1"
+    FOLIOMIND_AI_API_KEY: str = ""
+    FOLIOMIND_AI_MODEL: str = "foliomind-ai"
 
     # Security & Auth
     JWT_SECRET_KEY: str = "change-this-secret-key-in-production-foliomind-2026"

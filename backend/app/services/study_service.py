@@ -2,7 +2,7 @@ import json
 import re
 from google.genai import types
 from app.core.database import get_db_connection
-from app.services.gemini_client import client, get_candidate_models
+from app.services.foliomind_ai import client, get_candidate_models
 from app.services.retrieval_service import retrieve_hybrid_context
 
 LANGUAGE_INSTRUCTIONS = {
