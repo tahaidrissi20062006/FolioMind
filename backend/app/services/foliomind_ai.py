@@ -1,24 +1,61 @@
+import os
 import re
 from dataclasses import dataclass
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from urllib.parse import urlparse
+from concurrent.futures import ThreadPoolExecutor
+import httpx
 from openai import OpenAI
 from google import genai
 from google.genai import types
 from app.core.config import settings
 
-# Primary Custom AI Engine Client (GlobalAI / FolioMind Engine)
-ai_client = OpenAI(
-    base_url=settings.FOLIOMIND_AI_BASE_URL,
-    api_key=settings.FOLIOMIND_AI_API_KEY or "sk-global-placeholder", timeout=120.0,
-)
+GEMINI_MODEL = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 
-# Optional fallback strictly for 768-dim pgvector compatibility and image OCR
+_BASE_URL = (getattr(settings, "FOLIOMIND_AI_BASE_URL", "") or "").strip()
+_AI_MODEL = (getattr(settings, "FOLIOMIND_AI_MODEL", "") or "foliomind-ai").strip()
+_AI_API_KEY = (getattr(settings, "FOLIOMIND_AI_API_KEY", "") or "").strip() or "sk-global-placeholder"
+
+
+def _is_local_base_url(url: str) -> bool:
+    if not url:
+        return True
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "host.docker.internal")
+
+
+_IS_CLOUD_HOST = bool(
+    os.getenv("RENDER")
+    or os.getenv("RENDER_SERVICE_ID")
+    or os.getenv("SPACE_ID")
+)
+_FORCE_CLOUD_AI = os.getenv("FORCE_CLOUD_AI", "").strip().lower() in ("1", "true", "yes")
+
+# Gemini cloud engine (used for embeddings, OCR, General AI, and cloud fallback/routing)
 _gemini_fallback = (
     genai.Client(
         api_key=settings.GEMINI_API_KEY,
         http_options=types.HttpOptions(api_version="v1beta"),
     )
-    if settings.GEMINI_API_KEY
+    if getattr(settings, "GEMINI_API_KEY", None)
+    else None
+)
+
+# Skip unreachable localhost endpoints automatically on Render / HF Spaces
+_PREFER_CLOUD_ONLY = _gemini_fallback is not None and (
+    _FORCE_CLOUD_AI
+    or not _BASE_URL
+    or (_IS_CLOUD_HOST and _is_local_base_url(_BASE_URL))
+)
+
+# Fast connect timeout + zero retries so local outages fall back in ~3s instead of hanging 120s+
+ai_client = (
+    OpenAI(
+        base_url=_BASE_URL,
+        api_key=_AI_API_KEY,
+        timeout=httpx.Timeout(connect=3.0, read=120.0, write=15.0, pool=5.0),
+        max_retries=0,
+    )
+    if (_BASE_URL and not _PREFER_CLOUD_ONLY)
     else None
 )
 
@@ -37,11 +74,20 @@ class GenerateResponse:
 
 def _normalize_citations(text: str) -> str:
     # Convert parenthetical page citations like (p. 12) or (ص: 12) into clickable [p. 12] badges
-    text = re.sub(r"\(\s*(p\.|ص\s*:?)\s*(\d+)\s*\)", r"[\1 \2]", text)
-    return text
+    return re.sub(r"\(\s*(p\.|ص\s*:?)\s*(\d+)\s*\)", r"[\1 \2]", text)
+
+
+def _clean_json_output(output: str) -> str:
+    cleaned = (output or "").strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    match_json = re.search(r"(\{.*\}|\[.*\])", cleaned, flags=re.DOTALL)
+    if match_json:
+        return match_json.group(1).strip()
+    return cleaned
+
 
 def get_candidate_models() -> list[str]:
-    return [settings.FOLIOMIND_AI_MODEL]
+    return [GEMINI_MODEL] if _PREFER_CLOUD_ONLY else [_AI_MODEL]
 
 
 def _parse_contents_and_config(contents, config=None, explicit_system: str = ""):
@@ -123,6 +169,34 @@ def _parse_contents_and_config(contents, config=None, explicit_system: str = "")
     return messages, temperature, force_json, has_binary_media
 
 
+def _gemini_generate_content(contents, config=None, force_json: bool = False) -> GenerateResponse:
+    if _gemini_fallback is None:
+        raise RuntimeError("GEMINI_API_KEY is required for cloud AI generation.")
+    res = _gemini_fallback.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=contents,
+        config=config,
+    )
+    output = (getattr(res, "text", None) or "").strip()
+    if force_json:
+        return GenerateResponse(text=_clean_json_output(output))
+    return GenerateResponse(text=_normalize_citations(output))
+
+
+def _gemini_stream(contents, config=None):
+    if _gemini_fallback is None:
+        raise RuntimeError("GEMINI_API_KEY is required for cloud AI streaming.")
+    stream = _gemini_fallback.models.generate_content_stream(
+        model=GEMINI_MODEL,
+        contents=contents,
+        config=config,
+    )
+    for chunk in stream:
+        text = getattr(chunk, "text", None)
+        if text:
+            yield StreamChunk(text=_normalize_citations(text))
+
+
 class _ModelsAdapter:
     def list(self):
         return []
@@ -137,37 +211,57 @@ class _ModelsAdapter:
 
         if has_binary_media and _gemini_fallback is not None:
             return _gemini_fallback.models.generate_content(
-                model="gemini-3.5-flash-lite", contents=contents, config=config
+                model=GEMINI_MODEL,
+                contents=contents,
+                config=config,
             )
 
-        completion = ai_client.chat.completions.create(
-            model=settings.FOLIOMIND_AI_MODEL,
-            messages=messages,
-            temperature=0.05 if force_json else temperature,
-            stream=False,
-        )
-        output = (completion.choices[0].message.content or "").strip()
+        if _PREFER_CLOUD_ONLY or ai_client is None:
+            return _gemini_generate_content(contents, config=config, force_json=force_json)
 
-        if force_json:
-            output = re.sub(r"^```(?:json)?\s*|\s*```$", "", output, flags=re.IGNORECASE).strip()
-            match_json = re.search(r"(\{.*\}|\[.*\])", output, flags=re.DOTALL)
-            if match_json:
-                output = match_json.group(1).strip()
-
-        return GenerateResponse(text=_normalize_citations(output))
+        try:
+            completion = ai_client.chat.completions.create(
+                model=_AI_MODEL,
+                messages=messages,
+                temperature=0.05 if force_json else temperature,
+                stream=False,
+            )
+            output = (completion.choices[0].message.content or "").strip()
+            if force_json:
+                return GenerateResponse(text=_clean_json_output(output))
+            return GenerateResponse(text=_normalize_citations(output))
+        except Exception as exc:
+            if _gemini_fallback is not None:
+                print(f"[FolioMind AI] Primary engine failed ({exc}); falling back to Gemini.")
+                return _gemini_generate_content(contents, config=config, force_json=force_json)
+            raise
 
     def generate_content_stream(self, model: str = "", contents=None, config=None, **kwargs):
         messages, temperature, _, _ = _parse_contents_and_config(contents, config)
-        stream = ai_client.chat.completions.create(
-            model=settings.FOLIOMIND_AI_MODEL,
-            messages=messages,
-            temperature=temperature,
-            stream=True,
-        )
-        for chunk in stream:
-            delta = chunk.choices[0].delta.content if chunk.choices else None
-            if delta:
-                yield StreamChunk(text=_normalize_citations(delta))
+
+        if _PREFER_CLOUD_ONLY or ai_client is None:
+            yield from _gemini_stream(contents, config=config)
+            return
+
+        yielded_any = False
+        try:
+            stream = ai_client.chat.completions.create(
+                model=_AI_MODEL,
+                messages=messages,
+                temperature=temperature,
+                stream=True,
+            )
+            for chunk in stream:
+                delta = chunk.choices[0].delta.content if chunk.choices else None
+                if delta:
+                    yielded_any = True
+                    yield StreamChunk(text=_normalize_citations(delta))
+        except Exception as exc:
+            if not yielded_any and _gemini_fallback is not None:
+                print(f"[FolioMind AI] Primary stream failed ({exc}); falling back to Gemini.")
+                yield from _gemini_stream(contents, config=config)
+                return
+            raise
 
 
 class _UnifiedAIClient:
@@ -209,9 +303,10 @@ def embed_query_fast(question: str) -> list[float] | None:
         return None
 
 
-def open_stream_with_fallback(
-    contents: list, system_instruction: str, temperature: float = 0.25
-):
+def _try_local_stream(contents: list, system_instruction: str, temperature: float):
+    if ai_client is None:
+        raise RuntimeError("Local AI engine is disabled in this environment.")
+
     messages, temp, _, _ = _parse_contents_and_config(
         contents=contents,
         config={"temperature": temperature},
@@ -220,7 +315,7 @@ def open_stream_with_fallback(
 
     def _init_stream():
         stream = ai_client.chat.completions.create(
-            model=settings.FOLIOMIND_AI_MODEL,
+            model=_AI_MODEL,
             messages=messages,
             temperature=temp,
             stream=True,
@@ -238,26 +333,21 @@ def open_stream_with_fallback(
 
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        future = pool.submit(_init_stream)
-        first_chunk, iterator = future.result(timeout=60.0)
+        first_chunk, iterator = pool.submit(_init_stream).result(timeout=45.0)
         pool.shutdown(wait=False)
-        return settings.FOLIOMIND_AI_MODEL, first_chunk, iterator
+        return _AI_MODEL, first_chunk, iterator
     except Exception:
         pool.shutdown(wait=False, cancel_futures=True)
-        if _gemini_fallback is not None:
-            return open_general_cloud_stream(contents, system_instruction, temperature=temperature)
-        raise RuntimeError(f"{settings.FOLIOMIND_AI_MODEL}: local engine unavailable and no cloud fallback configured.")
+        raise
 
 
-def open_general_cloud_stream(
-    contents: list, system_instruction: str, temperature: float = 0.45
-):
+def _try_cloud_stream(contents: list, system_instruction: str, temperature: float):
     if _gemini_fallback is None:
-        return open_stream_with_fallback(contents, system_instruction, temperature=temperature)
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
 
     def _init_cloud():
         stream = _gemini_fallback.models.generate_content_stream(
-            model="gemini-3.5-flash-lite",
+            model=GEMINI_MODEL,
             contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
@@ -267,8 +357,9 @@ def open_general_cloud_stream(
 
         def _gen():
             for chunk in stream:
-                if getattr(chunk, "text", None):
-                    yield StreamChunk(text=chunk.text)
+                text = getattr(chunk, "text", None)
+                if text:
+                    yield StreamChunk(text=text)
 
         it = _gen()
         first = next(it, None)
@@ -276,9 +367,38 @@ def open_general_cloud_stream(
 
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        first_chunk, iterator = pool.submit(_init_cloud).result(timeout=20.0)
+        first_chunk, iterator = pool.submit(_init_cloud).result(timeout=25.0)
         pool.shutdown(wait=False)
         return "foliomind-ai (cloud)", first_chunk, iterator
     except Exception:
         pool.shutdown(wait=False, cancel_futures=True)
-        return open_stream_with_fallback(contents, system_instruction, temperature=temperature)
+        raise
+
+
+def open_stream_with_fallback(
+    contents: list, system_instruction: str, temperature: float = 0.25
+):
+    if _PREFER_CLOUD_ONLY:
+        return _try_cloud_stream(contents, system_instruction, temperature)
+
+    try:
+        return _try_local_stream(contents, system_instruction, temperature)
+    except Exception as exc:
+        if _gemini_fallback is not None:
+            print(f"[FolioMind AI] Local stream unavailable ({exc}); switching to Gemini cloud.")
+            return _try_cloud_stream(contents, system_instruction, temperature)
+        raise RuntimeError(f"{_AI_MODEL}: local engine unavailable and no cloud fallback configured.")
+
+
+def open_general_cloud_stream(
+    contents: list, system_instruction: str, temperature: float = 0.45
+):
+    if _gemini_fallback is not None:
+        try:
+            return _try_cloud_stream(contents, system_instruction, temperature)
+        except Exception as exc:
+            if ai_client is not None and not _PREFER_CLOUD_ONLY:
+                print(f"[FolioMind AI] Cloud stream failed ({exc}); falling back to local engine.")
+                return _try_local_stream(contents, system_instruction, temperature)
+            raise
+    return _try_local_stream(contents, system_instruction, temperature)
