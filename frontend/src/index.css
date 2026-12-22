@@ -1,13 +1,53 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Inter", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-arabic: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-obsidian-950: #0b0c0f;
+  --color-obsidian-900: #13151a;
+  --color-obsidian-850: #171a21;
+  --color-obsidian-800: #1c2028;
+  --color-obsidian-750: #232732;
+}
+
 @layer base {
-  body {
-    background-color: #06070c;
-    color: #f8fafc;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  :root {
+    color-scheme: dark;
+    --fm-canvas: #0b0c0f;
+    --fm-surface: #13151a;
+    --fm-surface-elevated: #1c2028;
+    --fm-border: rgba(255, 255, 255, 0.068);
+    --fm-border-strong: rgba(255, 255, 255, 0.12);
+    --fm-text: #eceef2;
+    --fm-text-secondary: #969ca8;
+    --fm-text-muted: #666d7a;
+    --fm-accent: #8c9bff;
   }
 
-  /* Custom sleek scrollbars */
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--fm-canvas);
+    color: var(--fm-text);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+  }
+
+  [dir="rtl"],
+  :lang(ar) {
+    font-family: var(--font-arabic);
+  }
+
+  /* Minimal translucent scrollbars */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -18,25 +58,154 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.18);
+    background: rgba(255, 255, 255, 0.11);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(139, 92, 246, 0.5);
+    background: rgba(140, 155, 255, 0.35);
   }
 }
 
-.bg-dot-grid {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
-  background-size: 24px 24px;
+/* Floating island glass shell */
+.fm-island {
+  background-color: rgba(19, 21, 26, 0.86);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--fm-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 42px -24px rgba(0, 0, 0, 0.85);
 }
 
+/* Subtle ambient dot matrix for empty canvas & welcome screen */
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Ultra-subtle film grain overlay for depth */
+.fm-noise-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.32'/%3E%3C/svg%3E");
+  opacity: 0.025;
+}
+
+/* Slow GPU-only animated aurora mesh */
+@keyframes fmAuroraOne {
+  0% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+    opacity: 0.65;
+  }
+
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.08);
+    opacity: 0.85;
+  }
+
+  100% {
+    transform: translate3d(-2%, 7%, 0) scale(0.96);
+    opacity: 0.6;
+  }
+}
+
+@keyframes fmAuroraTwo {
+  0% {
+    transform: translate3d(3%, 2%, 0) scale(1);
+    opacity: 0.5;
+  }
+
+  50% {
+    transform: translate3d(-5%, -4%, 0) scale(1.1);
+    opacity: 0.72;
+  }
+
+  100% {
+    transform: translate3d(4%, -6%, 0) scale(0.98);
+    opacity: 0.5;
+  }
+}
+
+@keyframes fmAuroraThree {
+  0% {
+    transform: translate3d(0%, 4%, 0) scale(0.95);
+    opacity: 0.45;
+  }
+
+  100% {
+    transform: translate3d(-4%, -3%, 0) scale(1.07);
+    opacity: 0.7;
+  }
+}
+
+.fm-aurora-1 {
+  animation: fmAuroraOne 28s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.fm-aurora-2 {
+  animation: fmAuroraTwo 34s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.fm-aurora-3 {
+  animation: fmAuroraThree 30s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+/* Arched luminous rim & stardust above the floating composer */
+@keyframes fmHorizonPulse {
+
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(-50%) scaleX(0.98);
+  }
+
+  50% {
+    opacity: 0.85;
+    transform: translateX(-50%) scaleX(1.04);
+  }
+}
+
+@keyframes fmStardustRise {
+  0% {
+    transform: translate3d(0, 6px, 0) scale(0.6);
+    opacity: 0;
+  }
+
+  25% {
+    opacity: var(--dust-opacity, 0.55);
+  }
+
+  75% {
+    opacity: calc(var(--dust-opacity, 0.55) * 0.7);
+  }
+
+  100% {
+    transform: translate3d(var(--dust-drift, 0px), -34px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.fm-horizon-glow {
+  animation: fmHorizonPulse 6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.fm-stardust {
+  animation-name: fmStardustRise;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+/* Message entrance animation */
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -44,5 +213,36 @@
 }
 
 .animate-message {
-  animation: fadeSlideUp 0.25s ease-out forwards;
+  animation: fadeSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Gentle popover reveal */
+@keyframes popoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-popover {
+  animation: popoverIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Respect accessibility & low-motion settings */
+@media (prefers-reduced-motion: reduce) {
+
+  .fm-aurora-1,
+  .fm-aurora-2,
+  .fm-aurora-3,
+  .fm-horizon-glow,
+  .fm-stardust,
+  .animate-message,
+  .animate-popover {
+    animation: none !important;
+  }
 }

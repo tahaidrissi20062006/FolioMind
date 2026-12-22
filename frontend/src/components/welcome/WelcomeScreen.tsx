@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import { Bot, Link2, Loader2, Sparkles, UploadCloud, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bot,
+  FileText,
+  Link2,
+  Loader2,
+  Sparkles,
+  UploadCloud,
+  X,
+} from 'lucide-react';
 import type { TranslationSchema } from '../../i18n/translations';
 
 interface WelcomeScreenProps {
@@ -41,74 +50,109 @@ export function WelcomeScreen({
   };
 
   return (
-    <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-8 bg-dot-grid overflow-y-auto">
-      <div className="max-w-2xl w-full text-center">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-500/10 border border-violet-500/25 text-violet-300 text-[11px] font-bold tracking-wider mb-6">
-          <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={handleDrop}
+      className="relative flex-1 flex flex-col items-center justify-center p-6 sm:p-10 bg-dot-grid overflow-y-auto"
+    >
+      {/* Subtle Ambient Horizon Glow */}
+      <div className="pointer-events-none absolute bottom-0 inset-x-0 h-56 bg-[radial-gradient(ellipse_at_bottom,rgba(140,155,255,0.12),transparent_68%)]" />
+
+      <div className="relative z-10 max-w-2xl w-full flex flex-col items-center text-center">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[#B8BEC9] text-[11px] font-medium mb-6">
+          <Sparkles className="w-3.5 h-3.5 text-[#9AA8FF]" />
           <span>{t.badge}</span>
         </div>
 
-        <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white mb-4 leading-tight">
+        <h2 className="text-3xl sm:text-[40px] font-semibold tracking-tight text-[#ECEEF2] mb-3 leading-[1.18]">
           {t.welcomeTitle}{' '}
-          <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">
+          <span className="bg-gradient-to-r from-[#ECEEF2] via-[#A9B5FF] to-[#8AD8FF] bg-clip-text text-transparent">
             {t.welcomeHighlight}
           </span>
         </h2>
 
-        <p className="text-slate-400 text-sm sm:text-base max-w-xl mx-auto mb-8 leading-relaxed">
+        <p className="text-[#8A91A0] text-sm sm:text-[15px] max-w-lg mb-8 leading-relaxed">
           {t.welcomeDesc}
         </p>
 
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => !isUploading && fileInputRef.current?.click()}
-          className={`group relative mx-auto max-w-lg p-9 rounded-3xl border-2 border-dashed transition-all cursor-pointer backdrop-blur-xl ${
-            isDragging
-              ? 'border-cyan-400 bg-cyan-500/10 scale-[1.02]'
-              : 'border-white/[0.12] hover:border-violet-500/60 bg-white/[0.02] hover:bg-white/[0.04]'
-          }`}
-        >
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-violet-600/20 to-cyan-500/20 border border-white/10 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform shadow-xl">
-            {isUploading ? (
-              <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
-            ) : (
-              <UploadCloud className="w-8 h-8 text-violet-300 group-hover:text-cyan-300 transition" />
-            )}
+        {/* Action Cards (Gemini Notebook Style) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-xl mb-5">
+          <div
+            onClick={() => !isUploading && fileInputRef.current?.click()}
+            className={`group flex flex-col items-start justify-between p-5 rounded-2xl border text-start transition-all cursor-pointer min-h-[126px] ${
+              isDragging
+                ? 'border-sky-400/60 bg-sky-500/10 scale-[1.01]'
+                : 'bg-[#191C23]/90 hover:bg-[#20242D] border-white/[0.07] hover:border-white/[0.15]'
+            }`}
+          >
+            <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+              {isUploading ? (
+                <Loader2 className="w-4 h-4 text-[#9AA8FF] animate-spin" />
+              ) : isDragging ? (
+                <UploadCloud className="w-4 h-4 text-sky-300" />
+              ) : (
+                <FileText className="w-4 h-4 text-[#ECEEF2]" />
+              )}
+            </div>
+            <div className="w-full flex items-end justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-semibold text-[#ECEEF2] truncate">
+                  {isUploading ? t.uploadingBtn : t.dropzoneTitle}
+                </p>
+                <p className="text-[11.5px] text-[#7E8594] mt-0.5 line-clamp-1">
+                  {t.dropzoneSub}
+                </p>
+              </div>
+              {isUploading ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCancelUpload();
+                  }}
+                  className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 shrink-0 cursor-pointer"
+                  aria-label={t.stopBtn}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <ArrowUpRight className="w-4 h-4 text-[#666D7A] group-hover:text-[#ECEEF2] transition shrink-0" />
+              )}
+            </div>
           </div>
 
-          <p className="text-base font-semibold text-white mb-1.5">
-            {isUploading ? t.uploadingBtn : t.dropzoneTitle}
-          </p>
-          <p className="text-xs text-slate-400">{t.dropzoneSub}</p>
-
-          {isUploading && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCancelUpload();
-              }}
-              className="mt-5 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-300 text-xs font-semibold transition cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>{t.stopBtn}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onOpenStandaloneGeneralAI}
+            className="group flex flex-col items-start justify-between p-5 rounded-2xl bg-[#191C23]/90 hover:bg-[#20242D] border border-white/[0.07] hover:border-emerald-400/30 text-start transition-all cursor-pointer min-h-[126px]"
+          >
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/12 border border-emerald-400/20 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+              <Bot className="w-4 h-4 text-emerald-300" />
+            </div>
+            <div className="w-full flex items-end justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-semibold text-[#ECEEF2] truncate">
+                  {t.openGeneralChatBtn}
+                </p>
+                <p className="text-[11.5px] text-[#7E8594] mt-0.5 line-clamp-1">
+                  {t.scopeGeneral}
+                </p>
+              </div>
+              <ArrowUpRight className="w-4 h-4 text-[#666D7A] group-hover:text-emerald-300 transition shrink-0" />
+            </div>
+          </button>
         </div>
 
-        {/* Web URL / Article Ingestion Bar */}
+        {/* Floating Pill Web URL Ingestor */}
         <form
           onSubmit={handleUrlSubmit}
-          className="mx-auto max-w-lg mt-4 flex items-center gap-2 p-2 rounded-2xl bg-[#0B0D15]/90 border border-white/[0.1] focus-within:border-cyan-500/50 backdrop-blur-xl"
+          className="w-full max-w-xl flex items-center gap-2 p-1.5 ps-4 rounded-full bg-[#191C23]/95 border border-white/[0.09] focus-within:border-white/[0.2] shadow-[0_14px_34px_-18px_rgba(0,0,0,0.9)] transition"
         >
-          <div className="ps-2.5 text-cyan-400 shrink-0">
-            <Link2 className="w-4 h-4" />
-          </div>
+          <Link2 className="w-4 h-4 text-sky-300 shrink-0" />
           <input
             type="url"
             required
@@ -117,12 +161,12 @@ export function WelcomeScreen({
             onChange={(e) => setUrlValue(e.target.value)}
             placeholder={t.urlPlaceholder}
             disabled={isIngestingUrl || isUploading}
-            className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
+            className="flex-1 bg-transparent text-xs sm:text-sm text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none py-1.5"
           />
           <button
             type="submit"
             disabled={isIngestingUrl || isUploading || !urlValue.trim()}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[#ECEEF2] hover:bg-white disabled:opacity-35 text-[#0B0C0F] text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
           >
             {isIngestingUrl ? (
               <>
@@ -135,22 +179,12 @@ export function WelcomeScreen({
           </button>
         </form>
 
-        <div className="mt-5">
-          <button
-            type="button"
-            onClick={onOpenStandaloneGeneralAI}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 hover:text-white text-xs font-semibold transition cursor-pointer"
-          >
-            <Bot className="w-4 h-4" />
-            <span>{t.openGeneralChatBtn}</span>
-          </button>
-        </div>
-
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+        {/* Feature Pills */}
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
           {t.features.map((feat, fIdx) => (
             <span
               key={fIdx}
-              className="px-3.5 py-1.5 rounded-full bg-white/[0.03] border border-white/[0.07] text-xs text-slate-300"
+              className="px-3 py-1 rounded-full bg-white/[0.025] border border-white/[0.06] text-[11px] text-[#8A91A0]"
             >
               {feat}
             </span>

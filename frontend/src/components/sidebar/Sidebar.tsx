@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bot,
   FileText,
@@ -7,29 +7,25 @@ import {
   Globe,
   Link2,
   Loader2,
-  LogOut,
+  PanelLeftClose,
   Plus,
-  Sparkles,
+  Search,
   Trash2,
   X,
 } from 'lucide-react';
-import type { DocumentItem, FolderItem, JobStatus, LangCode, User } from '../../types';
+import type { DocumentItem, FolderItem, JobStatus } from '../../types';
 import type { TranslationSchema } from '../../i18n/translations';
 
 const FOLDER_COLORS: { key: string; dot: string; activeBg: string }[] = [
-  { key: 'violet', dot: 'bg-violet-400', activeBg: 'bg-violet-500/20 border-violet-400/50 text-violet-200' },
-  { key: 'cyan', dot: 'bg-cyan-400', activeBg: 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200' },
-  { key: 'emerald', dot: 'bg-emerald-400', activeBg: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' },
-  { key: 'amber', dot: 'bg-amber-400', activeBg: 'bg-amber-500/20 border-amber-400/50 text-amber-200' },
-  { key: 'rose', dot: 'bg-rose-400', activeBg: 'bg-rose-500/20 border-rose-400/50 text-rose-200' },
+  { key: 'violet', dot: 'bg-indigo-400', activeBg: 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200' },
+  { key: 'cyan', dot: 'bg-sky-400', activeBg: 'bg-sky-500/15 border-sky-400/35 text-sky-200' },
+  { key: 'emerald', dot: 'bg-emerald-400', activeBg: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200' },
+  { key: 'amber', dot: 'bg-amber-400', activeBg: 'bg-amber-500/15 border-amber-400/35 text-amber-200' },
+  { key: 'rose', dot: 'bg-rose-400', activeBg: 'bg-rose-500/15 border-rose-400/35 text-rose-200' },
 ];
 
 interface SidebarProps {
   t: TranslationSchema;
-  lang: LangCode;
-  setLang: (code: LangCode) => void;
-  user: User;
-  onLogout: () => void;
   documents: DocumentItem[];
   folders: FolderItem[];
   selectedFolderId: string;
@@ -49,14 +45,11 @@ interface SidebarProps {
   onOpenStandaloneGeneralAI: () => void;
   onSelectDocument: (docId: string) => void;
   onDeleteDocument: (docId: string, e: React.MouseEvent) => void;
+  onCollapseDesktop?: () => void;
 }
 
 export function Sidebar({
   t,
-  lang,
-  setLang,
-  user,
-  onLogout,
   documents,
   folders,
   selectedFolderId,
@@ -76,21 +69,16 @@ export function Sidebar({
   onOpenStandaloneGeneralAI,
   onSelectDocument,
   onDeleteDocument,
+  onCollapseDesktop,
 }: SidebarProps) {
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [urlValue, setUrlValue] = useState('');
+  const [searchFilter, setSearchFilter] = useState('');
 
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [folderColor, setFolderColor] = useState('violet');
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
-
-  const initials = user.full_name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase())
-    .join('');
 
   const handleUrlSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,59 +102,41 @@ export function Sidebar({
     }
   };
 
-  const filteredDocuments =
-    selectedFolderId === 'all'
-      ? documents
-      : documents.filter((d) => d.folder_id === selectedFolderId);
+  const filteredDocuments = useMemo(() => {
+    const byFolder =
+      selectedFolderId === 'all'
+        ? documents
+        : documents.filter((d) => d.folder_id === selectedFolderId);
+
+    const q = searchFilter.trim().toLowerCase();
+    if (!q) return byFolder;
+    return byFolder.filter((d) => d.title.toLowerCase().includes(q));
+  }, [documents, selectedFolderId, searchFilter]);
 
   const getColorStyle = (colorKey: string) =>
     FOLDER_COLORS.find((c) => c.key === colorKey) || FOLDER_COLORS[0];
 
   return (
-    <aside className="relative z-10 w-76 bg-[#0B0D15]/85 backdrop-blur-2xl border-e border-white/[0.07] flex flex-col shrink-0">
-      <div className="p-5 border-b border-white/[0.06]">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="relative w-10 h-10 rounded-2xl bg-gradient-to-tr from-violet-600 via-fuchsia-500 to-cyan-400 p-[1px] shadow-lg shadow-violet-500/25">
-            <div className="w-full h-full rounded-2xl bg-[#0D101B] flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-cyan-300" />
-            </div>
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <h1 className="font-bold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                FolioMind
-              </h1>
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/25">
-                AI
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">{t.subtitle}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between bg-white/[0.03] p-1 rounded-xl border border-white/[0.07]">
-          <div className="flex items-center gap-1.5 px-2 text-slate-400">
-            <Globe className="w-3.5 h-3.5 text-cyan-400" />
-          </div>
-          <div className="flex gap-1">
-            {(['en', 'fr', 'ar'] as LangCode[]).map((code) => (
-              <button
-                key={code}
-                onClick={() => setLang(code)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold uppercase transition-all cursor-pointer ${
-                  lang === code
-                    ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/30'
-                    : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
-                }`}
-              >
-                {code === 'ar' ? 'عربي' : code}
-              </button>
-            ))}
-          </div>
-        </div>
+    <aside className="flex flex-col w-full h-full min-h-0">
+      {/* Panel Header */}
+      <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+        <span className="text-[13px] font-semibold tracking-tight text-[#ECEEF2]">
+          {t.libraryTitle}
+        </span>
+        {onCollapseDesktop && (
+          <button
+            type="button"
+            onClick={onCollapseDesktop}
+            className="p-1.5 rounded-lg text-[#7E8594] hover:text-[#ECEEF2] hover:bg-white/[0.06] transition cursor-pointer"
+            aria-label="Collapse Sources"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      <div className="p-4 space-y-2">
+      {/* Primary Pill Actions */}
+      <div className="p-3.5 space-y-2.5 shrink-0">
         <input
           ref={fileInputRef}
           type="file"
@@ -174,26 +144,28 @@ export function Sidebar({
           onChange={onFileInputChange}
           className="hidden"
         />
+
         {isUploading ? (
-          <div className="flex gap-2">
-            <div className="flex-1 py-2.5 px-3 rounded-xl bg-violet-600/20 border border-violet-500/30 text-cyan-300 font-medium text-xs flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          <div className="flex items-center gap-2">
+            <div className="flex-1 py-2 px-3 rounded-full bg-indigo-500/15 border border-indigo-400/25 text-indigo-200 font-medium text-xs flex items-center justify-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               <span className="truncate">{t.uploadingBtn}</span>
             </div>
             <button
+              type="button"
               onClick={onCancelUploadOrIndexing}
-              className="px-3 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 py-2 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-300 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
               title={t.stopBtn}
             >
-              <X className="w-4 h-4" />
-              <span>{t.stopBtn}</span>
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2">
             <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="group relative py-2.5 px-2.5 rounded-xl bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 hover:from-violet-500 hover:via-indigo-500 hover:to-cyan-500 text-white font-medium text-xs flex items-center justify-center gap-1.5 transition-all shadow-lg shadow-violet-600/25 cursor-pointer"
+              className="group py-2 px-2.5 rounded-full bg-[#ECEEF2] hover:bg-white text-[#0B0C0F] font-semibold text-[11.5px] flex items-center justify-center gap-1.5 transition cursor-pointer shadow-sm"
             >
               <Plus className="w-3.5 h-3.5 transition-transform group-hover:rotate-90 shrink-0" />
               <span className="truncate">{t.uploadBtn}</span>
@@ -202,13 +174,13 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setShowUrlInput((prev) => !prev)}
-              className={`py-2.5 px-2.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
+              className={`py-2 px-2.5 rounded-full text-[11.5px] font-medium flex items-center justify-center gap-1.5 border transition cursor-pointer ${
                 showUrlInput
-                  ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
-                  : 'bg-white/[0.04] hover:bg-cyan-500/10 border-white/[0.1] hover:border-cyan-500/40 text-slate-200'
+                  ? 'bg-sky-500/15 border-sky-400/35 text-sky-200'
+                  : 'bg-[#1C2028] hover:bg-[#232732] border-white/[0.08] text-[#D7DBE3]'
               }`}
             >
-              <Link2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <Link2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
               <span className="truncate">{t.addUrlBtn}</span>
             </button>
           </div>
@@ -217,7 +189,7 @@ export function Sidebar({
         {showUrlInput && !isUploading && (
           <form
             onSubmit={handleUrlSubmit}
-            className="p-2.5 rounded-xl bg-black/40 border border-cyan-500/30 space-y-2"
+            className="animate-popover p-2.5 rounded-2xl bg-[#191C23] border border-white/[0.1] space-y-2"
           >
             <input
               type="url"
@@ -227,17 +199,17 @@ export function Sidebar({
               onChange={(e) => setUrlValue(e.target.value)}
               placeholder={t.urlPlaceholder}
               disabled={isIngestingUrl}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+              className="w-full px-3 py-1.5 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-sky-400/50"
             />
             <div className="flex items-center gap-1.5">
               <button
                 type="submit"
                 disabled={isIngestingUrl || !urlValue.trim()}
-                className="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-500/90 hover:bg-sky-400 disabled:opacity-40 text-[#0B0C0F] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 {isIngestingUrl ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3 h-3 animate-spin" />
                     <span>{t.ingestingUrlBtn}</span>
                   </>
                 ) : (
@@ -247,7 +219,7 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={() => setShowUrlInput(false)}
-                className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-400 hover:text-white transition cursor-pointer"
+                className="p-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-[#8A91A0] hover:text-white transition cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -255,33 +227,45 @@ export function Sidebar({
           </form>
         )}
 
-        <button
-          onClick={onOpenStandaloneGeneralAI}
-          className={`w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition-all cursor-pointer ${
-            standaloneGeneralMode
-              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-              : 'bg-white/[0.03] hover:bg-emerald-500/10 border-white/[0.08] hover:border-emerald-500/35 text-slate-300 hover:text-emerald-200'
-          }`}
-        >
-          <Bot className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{t.scopeGeneral}</span>
-        </button>
+        {/* Inline Library Search Filter */}
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#191C23] border border-white/[0.06] focus-within:border-white/[0.16] transition">
+          <Search className="w-3.5 h-3.5 text-[#6E7585] shrink-0" />
+          <input
+            type="text"
+            dir="auto"
+            value={searchFilter}
+            onChange={(e) => setSearchFilter(e.target.value)}
+            placeholder={t.tabSearch}
+            className="w-full bg-transparent text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none"
+          />
+          {searchFilter && (
+            <button
+              type="button"
+              onClick={() => setSearchFilter('')}
+              className="text-[#6E7585] hover:text-white cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
 
+        {/* Indexing Progress Card */}
         {backgroundJob && backgroundJob.status === 'indexing' && (
-          <div className="mt-2 p-2.5 rounded-xl bg-white/[0.03] border border-cyan-500/25">
+          <div className="p-2.5 rounded-xl bg-[#191C23] border border-sky-400/20">
             <div className="flex items-center justify-between text-[11px] mb-1.5 gap-2">
-              <span className="text-cyan-300 font-medium truncate">{backgroundJob.step}</span>
+              <span className="text-sky-300 font-medium truncate">{backgroundJob.step}</span>
               <button
+                type="button"
                 onClick={onCancelUploadOrIndexing}
-                className="shrink-0 px-1.5 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 text-[10px] font-semibold flex items-center gap-0.5 transition cursor-pointer"
+                className="shrink-0 px-1.5 py-0.5 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-[10px] font-medium flex items-center gap-0.5 transition cursor-pointer"
               >
                 <X className="w-3 h-3" />
                 <span>{t.stopBtn}</span>
               </button>
             </div>
-            <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div className="w-full h-1 bg-white/[0.08] rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-violet-500 to-cyan-400 transition-all duration-300"
+                className="h-full bg-gradient-to-r from-[#8C9BFF] to-sky-300 transition-all duration-300"
                 style={{ width: `${backgroundJob.percent}%` }}
               />
             </div>
@@ -289,31 +273,31 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Folders Filter & Creator */}
-      <div className="px-3 pb-2 space-y-2">
-        <div className="px-2.5 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            {t.libraryTitle}
-          </span>
+      {/* Folders Header & Chips */}
+      <div className="px-3.5 pb-2 space-y-2 shrink-0">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowFolderForm((p) => !p)}
-              title={t.newFolderTooltip}
-              className="p-1 rounded-md bg-white/[0.04] hover:bg-violet-500/20 text-slate-400 hover:text-violet-300 transition cursor-pointer"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-            </button>
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.04] text-slate-400">
+            <span className="text-[11px] font-medium text-[#7E8594]">
+              {t.allFoldersLabel}
+            </span>
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.05] text-[#969CA8]">
               {filteredDocuments.length}
             </span>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowFolderForm((prev) => !prev)}
+            title={t.newFolderTooltip}
+            className="p-1 rounded-lg text-[#7E8594] hover:text-[#ECEEF2] hover:bg-white/[0.06] transition cursor-pointer"
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {showFolderForm && (
           <form
             onSubmit={handleFolderSubmit}
-            className="mx-1 p-2.5 rounded-xl bg-black/45 border border-violet-500/30 space-y-2"
+            className="animate-popover p-2.5 rounded-2xl bg-[#191C23] border border-white/[0.1] space-y-2"
           >
             <input
               type="text"
@@ -322,7 +306,7 @@ export function Sidebar({
               value={folderName}
               onChange={(e) => setFolderName(e.target.value)}
               placeholder={t.folderNamePlaceholder}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
+              className="w-full px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-indigo-400/50"
             />
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -331,8 +315,8 @@ export function Sidebar({
                     key={c.key}
                     type="button"
                     onClick={() => setFolderColor(c.key)}
-                    className={`w-4 h-4 rounded-full ${c.dot} transition cursor-pointer ${
-                      folderColor === c.key ? 'ring-2 ring-white scale-110' : 'opacity-60 hover:opacity-100'
+                    className={`w-3.5 h-3.5 rounded-full ${c.dot} transition cursor-pointer ${
+                      folderColor === c.key ? 'ring-2 ring-white/80 scale-110' : 'opacity-55 hover:opacity-100'
                     }`}
                   />
                 ))}
@@ -341,14 +325,14 @@ export function Sidebar({
                 <button
                   type="submit"
                   disabled={isCreatingFolder || !folderName.trim()}
-                  className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-[#ECEEF2] hover:bg-white disabled:opacity-40 text-[#0B0C0F] text-[11px] font-semibold cursor-pointer"
                 >
                   {t.createFolderBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowFolderForm(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+                  className="p-1 rounded-lg text-[#7E8594] hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -357,15 +341,14 @@ export function Sidebar({
           </form>
         )}
 
-        {/* Folder Chips */}
-        <div className="px-1 flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1">
           <button
             type="button"
             onClick={() => setSelectedFolderId('all')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
               selectedFolderId === 'all'
-                ? 'bg-violet-500/20 border-violet-400/50 text-white'
-                : 'bg-white/[0.03] border-white/[0.07] text-slate-400 hover:text-white'
+                ? 'bg-white/[0.11] border-white/[0.16] text-[#ECEEF2]'
+                : 'bg-transparent border-white/[0.06] text-[#8A91A0] hover:text-[#ECEEF2] hover:bg-white/[0.04]'
             }`}
           >
             {t.allFoldersLabel} ({documents.length})
@@ -378,17 +361,17 @@ export function Sidebar({
               <div
                 key={folder.id}
                 onClick={() => setSelectedFolderId(folder.id)}
-                className={`group/f inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                className={`group/f inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
                   active
                     ? cStyle.activeBg
-                    : 'bg-white/[0.03] border-white/[0.07] text-slate-300 hover:bg-white/[0.06]'
+                    : 'bg-transparent border-white/[0.06] text-[#969CA8] hover:text-[#ECEEF2] hover:bg-white/[0.04]'
                 }`}
               >
-                <span className={`w-2 h-2 rounded-full ${cStyle.dot} shrink-0`} />
-                <span className="truncate max-w-[95px]" dir="auto">
+                <span className={`w-1.5 h-1.5 rounded-full ${cStyle.dot} shrink-0`} />
+                <span className="truncate max-w-[90px]" dir="auto">
                   {folder.name}
                 </span>
-                <span className="text-[10px] opacity-70">{folder.document_count}</span>
+                <span className="text-[10px] opacity-65">{folder.document_count}</span>
                 <button
                   type="button"
                   onClick={(e) => {
@@ -397,9 +380,9 @@ export function Sidebar({
                       onDeleteFolder(folder.id);
                     }
                   }}
-                  className="opacity-0 group-hover/f:opacity-100 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                  className="opacity-0 group-hover/f:opacity-100 text-[#8A91A0] hover:text-rose-300 transition cursor-pointer"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-2.5 h-2.5" />
                 </button>
               </div>
             );
@@ -408,10 +391,11 @@ export function Sidebar({
       </div>
 
       {/* Documents List */}
-      <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-1.5">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1">
         {filteredDocuments.length === 0 ? (
-          <div className="mx-2 mt-4 p-4 rounded-xl border border-dashed border-white/[0.08] text-center">
-            <p className="text-xs text-slate-500">{t.emptyLibrary}</p>
+          <div className="mt-6 px-3 py-6 rounded-2xl border border-dashed border-white/[0.08] text-center">
+            <Folder className="w-5 h-5 text-[#5E6573] mx-auto mb-2" />
+            <p className="text-[11.5px] leading-relaxed text-[#7E8594]">{t.emptyLibrary}</p>
           </div>
         ) : (
           filteredDocuments.map((doc) => {
@@ -424,36 +408,36 @@ export function Sidebar({
               <div
                 key={doc.id}
                 onClick={() => onSelectDocument(doc.id)}
-                className={`group relative flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all ${
+                className={`group relative flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-xl cursor-pointer transition-all border ${
                   isSelected
-                    ? 'bg-gradient-to-r from-violet-600/15 to-cyan-500/10 border border-violet-500/35 text-white shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]'
-                    : 'hover:bg-white/[0.04] text-slate-300 border border-transparent'
+                    ? 'bg-white/[0.075] border-white/[0.11] text-[#ECEEF2]'
+                    : 'border-transparent hover:bg-white/[0.04] text-[#B8BEC9] hover:text-[#ECEEF2]'
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
                       isSelected
-                        ? 'bg-violet-500/20 text-cyan-300'
-                        : 'bg-white/[0.04] text-slate-400'
+                        ? 'bg-indigo-500/15 border-indigo-400/25 text-indigo-300'
+                        : 'bg-[#1C2028] border-white/[0.05] text-[#8A91A0]'
                     }`}
                   >
                     {isUrl ? (
-                      <Globe className="w-4 h-4 text-cyan-400" />
+                      <Globe className="w-3.5 h-3.5 text-sky-300" />
                     ) : (
-                      <FileText className="w-4 h-4" />
+                      <FileText className="w-3.5 h-3.5" />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium truncate" dir="auto">
+                    <p className="text-[12.5px] font-medium truncate" dir="auto">
                       {doc.title}
                     </p>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                    <div className="flex items-center gap-1.5 text-[10.5px] text-[#6E7585] mt-0.5">
                       <span>
                         {doc.total_pages} {t.pages}
                       </span>
                       {docFolder && docFolderStyle && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-white/[0.05] text-slate-300 text-[10px] truncate max-w-[90px]">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-white/[0.04] text-[#969CA8] text-[10px] truncate max-w-[85px]">
                           <span className={`w-1.5 h-1.5 rounded-full ${docFolderStyle.dot}`} />
                           <span className="truncate">{docFolder.name}</span>
                         </span>
@@ -463,7 +447,7 @@ export function Sidebar({
                 </div>
 
                 <div
-                  className="flex items-center gap-1 shrink-0"
+                  className="flex items-center gap-0.5 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {folders.length > 0 && (
@@ -476,31 +460,32 @@ export function Sidebar({
                         title={docFolder?.name || t.noFolderOption}
                         className="w-6 h-6 opacity-0 absolute inset-0 cursor-pointer"
                       >
-                        <option value="" className="bg-[#0B0D15] text-slate-200">
+                        <option value="" className="bg-[#171A21] text-[#ECEEF2]">
                           {t.noFolderOption}
                         </option>
                         {folders.map((f) => (
                           <option
                             key={f.id}
                             value={f.id}
-                            className="bg-[#0B0D15] text-slate-200"
+                            className="bg-[#171A21] text-[#ECEEF2]"
                           >
                             {f.name}
                           </option>
                         ))}
                       </select>
-                      <div className="p-1.5 rounded-lg hover:bg-violet-500/20 text-slate-400 hover:text-violet-300 pointer-events-none">
+                      <div className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[#7E8594] hover:text-[#ECEEF2] pointer-events-none">
                         <Folder className="w-3.5 h-3.5" />
                       </div>
                     </div>
                   )}
 
                   <button
+                    type="button"
                     onClick={(e) => onDeleteDocument(doc.id, e)}
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-rose-500/15 text-[#7E8594] hover:text-rose-300 transition cursor-pointer"
                     title="Delete document"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -509,31 +494,20 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Authenticated User Profile Footer */}
-      <div className="p-3 border-t border-white/[0.07] bg-black/25">
-        <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-violet-600 to-cyan-500 flex items-center justify-center text-xs font-bold text-white shrink-0">
-              {initials || 'U'}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-white truncate" dir="auto">
-                {user.full_name}
-              </p>
-              <p className="text-[10px] text-slate-400 truncate" dir="ltr">
-                {user.email}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            title={t.auth.logoutBtn}
-            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition shrink-0 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
+      {/* Subtle General AI Quick Link Footer */}
+      <div className="p-3 border-t border-white/[0.06] shrink-0">
+        <button
+          type="button"
+          onClick={onOpenStandaloneGeneralAI}
+          className={`w-full py-2 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-2 border transition cursor-pointer ${
+            standaloneGeneralMode
+              ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+              : 'bg-[#191C23] hover:bg-[#20242D] border-white/[0.06] text-[#B8BEC9] hover:text-emerald-200'
+          }`}
+        >
+          <Bot className="w-3.5 h-3.5 text-emerald-300" />
+          <span>{t.scopeGeneral}</span>
+        </button>
       </div>
     </aside>
   );
