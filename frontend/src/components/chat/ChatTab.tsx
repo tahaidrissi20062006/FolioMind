@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
-  Bot,
   Check,
   Code2,
   Compass,
@@ -25,6 +24,7 @@ import type {
   SearchScope,
 } from '../../types';
 import type { TranslationSchema } from '../../i18n/translations';
+import { GeneralAiGlyph } from '../common/GeneralAiGlyph';
 import { MessageBubble } from './MessageBubble';
 
 interface StardustSpec {
@@ -114,7 +114,11 @@ export function ChatTab({
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editTitleValue, setEditTitleValue] = useState('');
   const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const cancelRenameRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const isGeneralScope = searchScope === 'general' || !selectedDoc;
+  const emptyPrompts = isGeneralScope ? t.generalSuggestedPrompts : t.suggestedPrompts;
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -140,16 +144,28 @@ export function ChatTab({
 
   const startEditing = (sess: ChatSessionItem, e: React.MouseEvent) => {
     e.stopPropagation();
+    cancelRenameRef.current = false;
     setEditingSessionId(sess.id);
     setEditTitleValue(sess.title);
   };
 
   const commitRename = async (sessId: string) => {
+    if (cancelRenameRef.current) {
+      cancelRenameRef.current = false;
+      setEditingSessionId(null);
+      return;
+    }
     if (editTitleValue.trim()) {
       await onRenameSession(sessId, editTitleValue.trim());
     }
     setEditingSessionId(null);
   };
+
+  const stardustColorClass = isGeneralScope
+    ? 'bg-emerald-200'
+    : searchScope === 'all'
+      ? 'bg-amber-200'
+      : 'bg-indigo-100';
 
   return (
     <>
@@ -184,11 +200,18 @@ export function ChatTab({
                     dir="auto"
                     value={editTitleValue}
                     onChange={(e) => setEditTitleValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        cancelRenameRef.current = true;
+                        setEditingSessionId(null);
+                      }
+                    }}
                     onBlur={() => commitRename(sess.id)}
                     className="w-28 bg-black/50 border border-[#8C9BFF]/60 rounded-md px-1.5 py-0.5 text-xs text-white focus:outline-none"
                   />
                   <button
                     type="submit"
+                    aria-label={t.sendLabel}
                     className="text-emerald-300 hover:text-emerald-200 cursor-pointer"
                   >
                     <Check className="w-3 h-3" />
@@ -204,6 +227,7 @@ export function ChatTab({
                       type="button"
                       onClick={(e) => startEditing(sess, e)}
                       title={t.renameSessionTooltip}
+                      aria-label={t.renameSessionTooltip}
                       className="opacity-55 hover:opacity-100 text-[#B8BEC9] transition cursor-pointer"
                     >
                       <Pencil className="w-2.5 h-2.5" />
@@ -212,6 +236,7 @@ export function ChatTab({
                   {sessions.length > 1 && !isStreaming && (
                     <button
                       type="button"
+                      aria-label={t.closeLabel}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (confirm(t.deleteSessionConfirm)) {
@@ -244,41 +269,55 @@ export function ChatTab({
       <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-6 bg-dot-grid">
         {messages.length === 0 ? (
           <div className="h-full max-w-2xl mx-auto flex flex-col items-center justify-center text-center px-2">
-            <div className="w-12 h-12 rounded-2xl bg-[#1B1E26] border border-white/[0.08] flex items-center justify-center mb-5 shadow-lg">
-              {searchScope === 'general' ? (
-                <Bot className="w-6 h-6 text-emerald-300" />
+            <div
+              className={`w-12 h-12 rounded-2xl border flex items-center justify-center mb-5 shadow-lg ${
+                isGeneralScope
+                  ? 'bg-emerald-500/12 border-emerald-400/25'
+                  : 'bg-[#1B1E26] border-white/[0.08]'
+              }`}
+            >
+              {isGeneralScope ? (
+                <GeneralAiGlyph className="w-6 h-6" />
               ) : (
                 <Compass className="w-6 h-6 text-[#9AA8FF]" />
               )}
             </div>
 
             <h3 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#ECEEF2] mb-2">
-              {searchScope === 'general' ? t.scopeGeneral : t.emptyChatTitle}
+              {isGeneralScope ? t.scopeGeneral : t.emptyChatTitle}
             </h3>
             <p className="text-xs sm:text-[13.5px] text-[#8A91A0] max-w-md mb-7 leading-relaxed">
-              {searchScope === 'general' ? t.inputPlaceholderGeneral : t.emptyChatDesc}
+              {isGeneralScope ? t.inputPlaceholderGeneral : t.emptyChatDesc}
             </p>
 
-            {selectedDoc && searchScope !== 'general' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-xl">
-                {t.suggestedPrompts.map((promptText, pIdx) => (
-                  <button
-                    key={pIdx}
-                    type="button"
-                    onClick={() => onSubmitQuestion(promptText)}
-                    className="group text-start p-3.5 rounded-2xl bg-[#191C23]/90 hover:bg-[#21252F] border border-white/[0.065] hover:border-white/[0.14] text-xs text-[#C7CCD6] hover:text-white transition-all flex flex-col justify-between gap-2.5 cursor-pointer"
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 w-full max-w-2xl">
+              {emptyPrompts.map((promptText, pIdx) => (
+                <button
+                  key={pIdx}
+                  type="button"
+                  onClick={() => onSubmitQuestion(promptText)}
+                  className={`group text-start p-3.5 rounded-2xl bg-[#191C23]/90 hover:bg-[#21252F] border border-white/[0.065] text-xs text-[#C7CCD6] hover:text-white transition-all flex flex-col justify-between gap-2.5 cursor-pointer ${
+                    isGeneralScope
+                      ? 'hover:border-emerald-400/30'
+                      : 'hover:border-white/[0.14]'
+                  }`}
+                >
+                  <span className="leading-relaxed" dir={t.dir}>
+                    {promptText}
+                  </span>
+                  <div
+                    className={`w-full flex items-center justify-between text-[#666D7A] transition ${
+                      isGeneralScope
+                        ? 'group-hover:text-emerald-300'
+                        : 'group-hover:text-[#9AA8FF]'
+                    }`}
                   >
-                    <span className="leading-relaxed" dir="auto">
-                      {promptText}
-                    </span>
-                    <div className="w-full flex items-center justify-between text-[#666D7A] group-hover:text-[#9AA8FF] transition">
-                      <CornerDownLeft className="w-3.5 h-3.5" />
-                      <Sparkles className="w-3 h-3 opacity-0 group-hover:opacity-100 transition" />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
+                    <CornerDownLeft className="w-3.5 h-3.5" />
+                    <Sparkles className="w-3 h-3 opacity-0 group-hover:opacity-100 transition" />
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="max-w-3xl mx-auto space-y-6">
@@ -294,6 +333,7 @@ export function ChatTab({
                 lang={lang}
                 t={t}
                 selectedDoc={selectedDoc}
+                searchScope={searchScope}
                 findDocByTitle={findDocByTitle}
                 onCopyText={onCopyText}
                 onRetryMessage={onRetryMessage}
@@ -310,38 +350,34 @@ export function ChatTab({
       {/* Floating Glass Pill Composer with Ambient Horizon Glow & Stardust */}
       <div className="relative px-3 sm:px-6 pb-4 pt-2 shrink-0 bg-gradient-to-t from-[#13151A] via-[#13151A]/90 to-transparent">
         <div className="max-w-3xl mx-auto space-y-2">
-          {/* Compact Scope Switcher + Quick Actions Row */}
-          {!isStreaming && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {/* Wrapping Scope Switcher + Quick Actions (document mode only, never clipped) */}
+          {!isStreaming && selectedDoc && (
+            <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
               <div className="shrink-0 inline-flex items-center bg-[#181B22] p-0.5 rounded-full border border-white/[0.07]">
-                {selectedDoc && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setSearchScope('single')}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
-                        searchScope === 'single'
-                          ? 'bg-white/[0.12] text-[#ECEEF2]'
-                          : 'text-[#7E8594] hover:text-[#ECEEF2]'
-                      }`}
-                    >
-                      <FileText className="w-3 h-3" />
-                      <span>{t.scopeSingle}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSearchScope('all')}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
-                        searchScope === 'all'
-                          ? 'bg-amber-400/20 text-amber-200'
-                          : 'text-[#7E8594] hover:text-[#ECEEF2]'
-                      }`}
-                    >
-                      <Library className="w-3 h-3" />
-                      <span>{t.scopeAll}</span>
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setSearchScope('single')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                    searchScope === 'single'
+                      ? 'bg-white/[0.12] text-[#ECEEF2]'
+                      : 'text-[#7E8594] hover:text-[#ECEEF2]'
+                  }`}
+                >
+                  <FileText className="w-3 h-3" />
+                  <span>{t.scopeSingle}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchScope('all')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                    searchScope === 'all'
+                      ? 'bg-amber-400/20 text-amber-200'
+                      : 'text-[#7E8594] hover:text-[#ECEEF2]'
+                  }`}
+                >
+                  <Library className="w-3 h-3" />
+                  <span>{t.scopeAll}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setSearchScope('general')}
@@ -351,14 +387,14 @@ export function ChatTab({
                       : 'text-[#7E8594] hover:text-[#ECEEF2]'
                   }`}
                 >
-                  <Bot className="w-3 h-3" />
+                  <GeneralAiGlyph className="w-3 h-3" />
                   <span>{t.scopeGeneral}</span>
                 </button>
               </div>
 
-              {selectedDoc && searchScope !== 'general' && (
+              {searchScope !== 'general' && (
                 <>
-                  <div className="h-3.5 w-px bg-white/[0.08] shrink-0 mx-0.5" />
+                  <div className="hidden sm:block h-3.5 w-px bg-white/[0.08] shrink-0 mx-0.5" />
                   {t.quickActions.map((qa, qIdx) => {
                     const icons = [ListChecks, Lightbulb, Code2, HelpCircle];
                     const IconComp = icons[qIdx % icons.length];
@@ -381,11 +417,10 @@ export function ChatTab({
 
           {/* Composer Pill Wrapper with Subtle Arched Glow & Particles */}
           <div className="relative pt-3">
-            {/* Ambient Stardust & Horizon Rim */}
             <div className="pointer-events-none absolute inset-x-4 top-0 bottom-4 overflow-hidden">
               <div
                 className={`fm-horizon-glow absolute left-1/2 -bottom-6 w-[78%] h-14 rounded-full blur-2xl transition-opacity duration-500 ${
-                  searchScope === 'general'
+                  isGeneralScope
                     ? 'bg-emerald-300/20'
                     : searchScope === 'all'
                       ? 'bg-amber-200/20'
@@ -397,7 +432,7 @@ export function ChatTab({
               {STARDUST_PARTICLES.map((p, idx) => (
                 <span
                   key={idx}
-                  className="fm-stardust absolute rounded-full bg-indigo-100"
+                  className={`fm-stardust absolute rounded-full ${stardustColorClass}`}
                   style={
                     {
                       left: p.left,
@@ -420,7 +455,7 @@ export function ChatTab({
               onSubmit={handleFormSubmit}
               className={`relative z-10 flex items-end gap-2 ps-4 pe-2 py-2 rounded-[26px] bg-[#191C24]/92 backdrop-blur-2xl border transition-all shadow-[0_14px_38px_-14px_rgba(0,0,0,0.85)] ${
                 isComposerFocused
-                  ? searchScope === 'general'
+                  ? isGeneralScope
                     ? 'border-emerald-400/45 shadow-[0_0_28px_rgba(52,211,153,0.12)]'
                     : searchScope === 'all'
                       ? 'border-amber-400/45 shadow-[0_0_28px_rgba(251,191,36,0.12)]'
@@ -438,7 +473,7 @@ export function ChatTab({
                 onFocus={() => setIsComposerFocused(true)}
                 onBlur={() => setIsComposerFocused(false)}
                 placeholder={
-                  searchScope === 'general'
+                  isGeneralScope
                     ? t.inputPlaceholderGeneral
                     : searchScope === 'all'
                       ? t.inputPlaceholderAll
@@ -462,13 +497,13 @@ export function ChatTab({
                   type="submit"
                   disabled={!inputQuestion.trim()}
                   className={`shrink-0 w-9 h-9 rounded-full disabled:opacity-25 flex items-center justify-center transition-all cursor-pointer ${
-                    searchScope === 'general'
+                    isGeneralScope
                       ? 'bg-emerald-300 hover:bg-emerald-200 text-[#0B0C0F]'
                       : searchScope === 'all'
                         ? 'bg-amber-300 hover:bg-amber-200 text-[#0B0C0F]'
                         : 'bg-[#ECEEF2] hover:bg-white text-[#0B0C0F]'
                   }`}
-                  aria-label="Send"
+                  aria-label={t.sendLabel}
                 >
                   <ArrowUp className="w-4 h-4 stroke-[2.4]" />
                 </button>

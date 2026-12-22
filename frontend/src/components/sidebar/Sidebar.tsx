@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Bot,
   FileText,
   Folder,
   FolderPlus,
@@ -10,6 +9,7 @@ import {
   PanelLeftClose,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -46,6 +46,7 @@ interface SidebarProps {
   onSelectDocument: (docId: string) => void;
   onDeleteDocument: (docId: string, e: React.MouseEvent) => void;
   onCollapseDesktop?: () => void;
+  generalAiIcon?: React.ReactNode;
 }
 
 export function Sidebar({
@@ -70,6 +71,7 @@ export function Sidebar({
   onSelectDocument,
   onDeleteDocument,
   onCollapseDesktop,
+  generalAiIcon,
 }: SidebarProps) {
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [urlValue, setUrlValue] = useState('');
@@ -120,14 +122,19 @@ export function Sidebar({
     <aside className="flex flex-col w-full h-full min-h-0">
       {/* Panel Header */}
       <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between shrink-0">
-        <span className="text-[13px] font-semibold tracking-tight text-[#ECEEF2]">
-          {t.libraryTitle}
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[13px] font-semibold tracking-tight text-[#ECEEF2] truncate">
+            {t.libraryTitle}
+          </span>
+          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.05] text-[#969CA8] shrink-0">
+            {documents.length}
+          </span>
+        </div>
         {onCollapseDesktop && (
           <button
             type="button"
             onClick={onCollapseDesktop}
-            className="p-1.5 rounded-lg text-[#7E8594] hover:text-[#ECEEF2] hover:bg-white/[0.06] transition cursor-pointer"
+            className="p-1.5 rounded-lg text-[#7E8594] hover:text-[#ECEEF2] hover:bg-white/[0.06] transition cursor-pointer shrink-0"
             aria-label="Collapse Sources"
           >
             <PanelLeftClose className="w-4 h-4" />
@@ -156,6 +163,7 @@ export function Sidebar({
               onClick={onCancelUploadOrIndexing}
               className="px-2.5 py-2 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-300 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
               title={t.stopBtn}
+              aria-label={t.stopBtn}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -220,6 +228,7 @@ export function Sidebar({
                 type="button"
                 onClick={() => setShowUrlInput(false)}
                 className="p-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-[#8A91A0] hover:text-white transition cursor-pointer"
+                aria-label="Close"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -227,26 +236,43 @@ export function Sidebar({
           </form>
         )}
 
-        {/* Inline Library Search Filter */}
-        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#191C23] border border-white/[0.06] focus-within:border-white/[0.16] transition">
-          <Search className="w-3.5 h-3.5 text-[#6E7585] shrink-0" />
-          <input
-            type="text"
-            dir="auto"
-            value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
-            placeholder={t.tabSearch}
-            className="w-full bg-transparent text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none"
-          />
-          {searchFilter && (
-            <button
-              type="button"
-              onClick={() => setSearchFilter('')}
-              className="text-[#6E7585] hover:text-white cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
+        {/* Inline Library Search Filter + Quick New Folder Action */}
+        <div className="flex items-center gap-1.5">
+          <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-xl bg-[#191C23] border border-white/[0.06] focus-within:border-white/[0.16] transition">
+            <Search className="w-3.5 h-3.5 text-[#6E7585] shrink-0" />
+            <input
+              type="text"
+              dir="auto"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder={t.tabSearch}
+              className="w-full bg-transparent text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none"
+            />
+            {searchFilter && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter('')}
+                className="text-[#6E7585] hover:text-white cursor-pointer"
+                aria-label="Clear filter"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowFolderForm((prev) => !prev)}
+            title={t.newFolderTooltip}
+            aria-label={t.newFolderTooltip}
+            className={`h-[34px] w-[34px] rounded-xl border flex items-center justify-center shrink-0 transition cursor-pointer ${
+              showFolderForm
+                ? 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200'
+                : 'bg-[#191C23] hover:bg-[#232732] border-white/[0.06] text-[#7E8594] hover:text-[#ECEEF2]'
+            }`}
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* Indexing Progress Card */}
@@ -273,122 +299,110 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Folders Header & Chips */}
-      <div className="px-3.5 pb-2 space-y-2 shrink-0">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-medium text-[#7E8594]">
-              {t.allFoldersLabel}
-            </span>
-            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.05] text-[#969CA8]">
-              {filteredDocuments.length}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowFolderForm((prev) => !prev)}
-            title={t.newFolderTooltip}
-            className="p-1 rounded-lg text-[#7E8594] hover:text-[#ECEEF2] hover:bg-white/[0.06] transition cursor-pointer"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {showFolderForm && (
-          <form
-            onSubmit={handleFolderSubmit}
-            className="animate-popover p-2.5 rounded-2xl bg-[#191C23] border border-white/[0.1] space-y-2"
-          >
-            <input
-              type="text"
-              required
-              dir="auto"
-              value={folderName}
-              onChange={(e) => setFolderName(e.target.value)}
-              placeholder={t.folderNamePlaceholder}
-              className="w-full px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-indigo-400/50"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {FOLDER_COLORS.map((c) => (
+      {/* Folder Form & Filter Chips (rendered only when creating or when folders exist) */}
+      {(showFolderForm || folders.length > 0) && (
+        <div className="px-3.5 pb-2.5 space-y-2 shrink-0">
+          {showFolderForm && (
+            <form
+              onSubmit={handleFolderSubmit}
+              className="animate-popover p-2.5 rounded-2xl bg-[#191C23] border border-white/[0.1] space-y-2"
+            >
+              <input
+                type="text"
+                required
+                dir="auto"
+                value={folderName}
+                onChange={(e) => setFolderName(e.target.value)}
+                placeholder={t.folderNamePlaceholder}
+                className="w-full px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-indigo-400/50"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {FOLDER_COLORS.map((c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => setFolderColor(c.key)}
+                      aria-label={c.key}
+                      className={`w-3.5 h-3.5 rounded-full ${c.dot} transition cursor-pointer ${
+                        folderColor === c.key ? 'ring-2 ring-white/80 scale-110' : 'opacity-55 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center gap-1">
                   <button
-                    key={c.key}
+                    type="submit"
+                    disabled={isCreatingFolder || !folderName.trim()}
+                    className="px-2.5 py-1 rounded-lg bg-[#ECEEF2] hover:bg-white disabled:opacity-40 text-[#0B0C0F] text-[11px] font-semibold cursor-pointer"
+                  >
+                    {t.createFolderBtn}
+                  </button>
+                  <button
                     type="button"
-                    onClick={() => setFolderColor(c.key)}
-                    className={`w-3.5 h-3.5 rounded-full ${c.dot} transition cursor-pointer ${
-                      folderColor === c.key ? 'ring-2 ring-white/80 scale-110' : 'opacity-55 hover:opacity-100'
-                    }`}
-                  />
-                ))}
+                    onClick={() => setShowFolderForm(false)}
+                    className="p-1 rounded-lg text-[#7E8594] hover:text-white cursor-pointer"
+                    aria-label="Close"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="submit"
-                  disabled={isCreatingFolder || !folderName.trim()}
-                  className="px-2.5 py-1 rounded-lg bg-[#ECEEF2] hover:bg-white disabled:opacity-40 text-[#0B0C0F] text-[11px] font-semibold cursor-pointer"
-                >
-                  {t.createFolderBtn}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowFolderForm(false)}
-                  className="p-1 rounded-lg text-[#7E8594] hover:text-white cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
+            </form>
+          )}
 
-        <div className="flex flex-wrap gap-1">
-          <button
-            type="button"
-            onClick={() => setSelectedFolderId('all')}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
-              selectedFolderId === 'all'
-                ? 'bg-white/[0.11] border-white/[0.16] text-[#ECEEF2]'
-                : 'bg-transparent border-white/[0.06] text-[#8A91A0] hover:text-[#ECEEF2] hover:bg-white/[0.04]'
-            }`}
-          >
-            {t.allFoldersLabel} ({documents.length})
-          </button>
-
-          {folders.map((folder) => {
-            const cStyle = getColorStyle(folder.color);
-            const active = selectedFolderId === folder.id;
-            return (
-              <div
-                key={folder.id}
-                onClick={() => setSelectedFolderId(folder.id)}
-                className={`group/f inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
-                  active
-                    ? cStyle.activeBg
-                    : 'bg-transparent border-white/[0.06] text-[#969CA8] hover:text-[#ECEEF2] hover:bg-white/[0.04]'
+          {folders.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setSelectedFolderId('all')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                  selectedFolderId === 'all'
+                    ? 'bg-white/[0.11] border-white/[0.16] text-[#ECEEF2]'
+                    : 'bg-transparent border-white/[0.06] text-[#8A91A0] hover:text-[#ECEEF2] hover:bg-white/[0.04]'
                 }`}
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${cStyle.dot} shrink-0`} />
-                <span className="truncate max-w-[90px]" dir="auto">
-                  {folder.name}
-                </span>
-                <span className="text-[10px] opacity-65">{folder.document_count}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (confirm(t.deleteFolderConfirm)) {
-                      onDeleteFolder(folder.id);
-                    }
-                  }}
-                  className="opacity-0 group-hover/f:opacity-100 text-[#8A91A0] hover:text-rose-300 transition cursor-pointer"
-                >
-                  <X className="w-2.5 h-2.5" />
-                </button>
-              </div>
-            );
-          })}
+                {t.allFoldersLabel} ({documents.length})
+              </button>
+
+              {folders.map((folder) => {
+                const cStyle = getColorStyle(folder.color);
+                const active = selectedFolderId === folder.id;
+                return (
+                  <div
+                    key={folder.id}
+                    onClick={() => setSelectedFolderId(folder.id)}
+                    className={`group/f inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                      active
+                        ? cStyle.activeBg
+                        : 'bg-transparent border-white/[0.06] text-[#969CA8] hover:text-[#ECEEF2] hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${cStyle.dot} shrink-0`} />
+                    <span className="truncate max-w-[90px]" dir="auto">
+                      {folder.name}
+                    </span>
+                    <span className="text-[10px] opacity-65">{folder.document_count}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm(t.deleteFolderConfirm)) {
+                          onDeleteFolder(folder.id);
+                        }
+                      }}
+                      className="opacity-0 group-hover/f:opacity-100 text-[#8A91A0] hover:text-rose-300 transition cursor-pointer"
+                      aria-label="Delete folder"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {/* Documents List */}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1">
@@ -437,7 +451,7 @@ export function Sidebar({
                         {doc.total_pages} {t.pages}
                       </span>
                       {docFolder && docFolderStyle && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-white/[0.04] text-[#969CA8] text-[10px] truncate max-w-[85px]">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.04] text-[#969CA8] text-[10px] truncate max-w-[85px]">
                           <span className={`w-1.5 h-1.5 rounded-full ${docFolderStyle.dot}`} />
                           <span className="truncate">{docFolder.name}</span>
                         </span>
@@ -458,6 +472,7 @@ export function Sidebar({
                           onAssignDocumentFolder(doc.id, e.target.value || null)
                         }
                         title={docFolder?.name || t.noFolderOption}
+                        aria-label={docFolder?.name || t.noFolderOption}
                         className="w-6 h-6 opacity-0 absolute inset-0 cursor-pointer"
                       >
                         <option value="" className="bg-[#171A21] text-[#ECEEF2]">
@@ -484,6 +499,7 @@ export function Sidebar({
                     onClick={(e) => onDeleteDocument(doc.id, e)}
                     className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-rose-500/15 text-[#7E8594] hover:text-rose-300 transition cursor-pointer"
                     title="Delete document"
+                    aria-label="Delete document"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -494,19 +510,19 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Subtle General AI Quick Link Footer */}
+      {/* Single Primary General AI Entry Point */}
       <div className="p-3 border-t border-white/[0.06] shrink-0">
         <button
           type="button"
           onClick={onOpenStandaloneGeneralAI}
-          className={`w-full py-2 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-2 border transition cursor-pointer ${
+          className={`w-full py-2.5 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-2 border transition cursor-pointer ${
             standaloneGeneralMode
-              ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
-              : 'bg-[#191C23] hover:bg-[#20242D] border-white/[0.06] text-[#B8BEC9] hover:text-emerald-200'
+              ? 'bg-emerald-500/14 border-emerald-400/40 text-emerald-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+              : 'bg-[#191C23] hover:bg-[#20242D] border-white/[0.06] hover:border-emerald-400/25 text-[#B8BEC9] hover:text-emerald-200'
           }`}
         >
-          <Bot className="w-3.5 h-3.5 text-emerald-300" />
-          <span>{t.scopeGeneral}</span>
+          {generalAiIcon ?? <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
+          <span className="truncate">{t.scopeGeneral}</span>
         </button>
       </div>
     </aside>

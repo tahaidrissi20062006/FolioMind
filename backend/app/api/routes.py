@@ -1,11 +1,12 @@
+import logging
 import os
 import re
-import shutil
 import uuid
+from typing import Literal
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.core.database import get_db_connection
 from app.core.limiter import limiter
@@ -56,13 +57,35 @@ from app.services.notes_service import (
 )
 from app.services.pdf_export_service import generate_pdf_bytes
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
-ensure_document_source_columns()
-ensure_workspace_org_schema()
 
+
+def _init_route_schemas() -> None:
+    for fn in (
+        ensure_document_source_columns,
+        ensure_workspace_org_schema,
+        ensure_mindmap_schema,
+        ensure_notes_schema,
+    ):
+        try:
+            fn()
+        except Exception as exc:
+            logger.warning("Schema initializer %s failed: %s", fn.__name__, exc)
+
+
+_init_route_schemas()
+
+
+def _validate_uuid(value: str, label: str = "ID") -> str:
+    try:
+        return str(uuid.UUID(str(value).strip()))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Invalid {label} format.")
 
 
 def _assert_document_owner(document_id: str, user_id: str) -> dict:
+    clean_doc_id = _validate_uuid(document_id, "document_id")
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -71,7 +94,7 @@ def _assert_document_owner(document_id: str, user_id: str) -> dict:
                 FROM documents
                 WHERE id = %s::uuid AND user_id = %s::uuid;
                 """,
-                (document_id, user_id),
+                (clean_doc_id, user_id),
             )
             doc = cur.fetchone()
     if not doc:
@@ -79,16 +102,49 @@ def _assert_document_owner(document_id: str, user_id: str) -> dict:
     return doc
 
 
+def _assert_session_owner(session_id: str, user_id: str) -> str:
+    clean_session_id = _validate_uuid(session_id, "session_id")
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id
+                FROM chat_sessions
+                WHERE id = %s::uuid AND user_id = %s::uuid;
+                """,
+                (clean_session_id, user_id),
+            )
+            sess = cur.fetchone()
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found or access denied.")
+    return clean_session_id
+
+
+def _build_content_disposition(raw_filename: str, ext: str, fallback_stem: str) -> str:
+    cleaned = re.sub(r"[\r\n\"'\\]+", "_", os.path.basename(raw_filename or "")).strip()
+    if not cleaned:
+        cleaned = f"{fallback_stem}{ext}"
+    if not cleaned.lower().endswith(ext):
+        cleaned = f"{cleaned}{ext}"
+
+    safe_ascii = re.sub(r"[^A-Za-z0-9_.-]+", "_", cleaned).strip("_") or f"{fallback_stem}{ext}"
+    if not safe_ascii.lower().endswith(ext):
+        safe_ascii = f"{safe_ascii}{ext}"
+
+    utf8_encoded = quote(cleaned)
+    return f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_encoded}"
+
+
 # ==================== FOLDERS ENDPOINTS ====================
 
 class FolderCreateRequest(BaseModel):
-    name: str
-    color: str = "violet"
+    name: str = Field(..., min_length=1, max_length=80)
+    color: str = Field("violet", max_length=30)
 
 
 class FolderUpdateRequest(BaseModel):
-    name: str | None = None
-    color: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    color: str | None = Field(default=None, max_length=30)
 
 
 class AssignFolderRequest(BaseModel):
@@ -117,8 +173,9 @@ def update_user_folder(
     req: FolderUpdateRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    clean_folder_id = _validate_uuid(folder_id, "folder_id")
     try:
-        return update_folder(current_user["id"], folder_id, req.name, req.color)
+        return update_folder(current_user["id"], clean_folder_id, req.name, req.color)
     except LookupError as le:
         raise HTTPException(status_code=404, detail=str(le))
 
@@ -128,7 +185,8 @@ def delete_user_folder(
     folder_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    delete_folder(current_user["id"], folder_id)
+    clean_folder_id = _validate_uuid(folder_id, "folder_id")
+    delete_folder(current_user["id"], clean_folder_id)
     return {"status": "deleted"}
 
 
@@ -138,9 +196,11 @@ def move_document_to_folder(
     req: AssignFolderRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    clean_doc_id = _validate_uuid(document_id, "document_id")
+    clean_folder_id = _validate_uuid(req.folder_id, "folder_id") if req.folder_id else None
     try:
-        assign_document_folder(current_user["id"], document_id, req.folder_id)
-        return {"status": "updated", "folder_id": req.folder_id}
+        assign_document_folder(current_user["id"], clean_doc_id, clean_folder_id)
+        return {"status": "updated", "folder_id": clean_folder_id}
     except LookupError as le:
         raise HTTPException(status_code=404, detail=str(le))
 
@@ -148,11 +208,11 @@ def move_document_to_folder(
 # ==================== MULTI-SESSION CHATS ENDPOINTS ====================
 
 class SessionCreateRequest(BaseModel):
-    title: str | None = None
+    title: str | None = Field(default=None, max_length=120)
 
 
 class SessionRenameRequest(BaseModel):
-    title: str
+    title: str = Field(..., min_length=1, max_length=120)
 
 
 @router.get("/documents/{document_id}/sessions")
@@ -160,8 +220,8 @@ def get_document_sessions(
     document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    return list_or_init_sessions(current_user["id"], document_id)
+    doc = _assert_document_owner(document_id, current_user["id"])
+    return list_or_init_sessions(current_user["id"], str(doc["id"]))
 
 
 @router.post("/documents/{document_id}/sessions")
@@ -170,8 +230,8 @@ def create_document_session(
     req: SessionCreateRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    return create_session(current_user["id"], document_id, req.title)
+    doc = _assert_document_owner(document_id, current_user["id"])
+    return create_session(current_user["id"], str(doc["id"]), req.title)
 
 
 @router.get("/general/sessions")
@@ -193,8 +253,9 @@ def rename_chat_session(
     req: SessionRenameRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    clean_session_id = _assert_session_owner(session_id, current_user["id"])
     try:
-        return rename_session(current_user["id"], session_id, req.title)
+        return rename_session(current_user["id"], clean_session_id, req.title)
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except LookupError as le:
@@ -206,7 +267,8 @@ def delete_chat_session(
     session_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    delete_session(current_user["id"], session_id)
+    clean_session_id = _assert_session_owner(session_id, current_user["id"])
+    delete_session(current_user["id"], clean_session_id)
     return {"status": "deleted"}
 
 
@@ -215,8 +277,9 @@ def list_session_messages(
     session_id: str,
     current_user: dict = Depends(get_current_user),
 ):
+    clean_session_id = _assert_session_owner(session_id, current_user["id"])
     try:
-        return get_session_messages(current_user["id"], session_id)
+        return get_session_messages(current_user["id"], clean_session_id)
     except LookupError as le:
         raise HTTPException(status_code=404, detail=str(le))
 
@@ -226,26 +289,27 @@ def wipe_session_messages(
     session_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    clear_session_messages(current_user["id"], session_id)
+    clean_session_id = _assert_session_owner(session_id, current_user["id"])
+    clear_session_messages(current_user["id"], clean_session_id)
     return {"status": "cleared"}
 
 
 # ==================== MIND MAP ENDPOINTS ====================
 
 class MindMapRequest(BaseModel):
-    language: str = "auto"
-    scope: str = "single"
-    topic: str = ""
+    language: Literal["en", "fr", "ar", "auto"] = "auto"
+    scope: Literal["single", "all"] = "single"
+    topic: str = Field("", max_length=250)
 
 
 @router.get("/documents/{document_id}/mindmap")
 def fetch_document_mindmap(
     document_id: str,
-    scope: str = "single",
+    scope: Literal["single", "all"] = "single",
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    saved = get_saved_mindmap(current_user["id"], document_id, scope)
+    doc = _assert_document_owner(document_id, current_user["id"])
+    saved = get_saved_mindmap(current_user["id"], str(doc["id"]), scope)
     return {"mindmap": saved}
 
 
@@ -257,11 +321,11 @@ def build_document_mindmap(
     req: MindMapRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
     try:
         result = generate_document_mindmap(
             current_user["id"],
-            document_id,
+            str(doc["id"]),
             req.language,
             req.scope,
             req.topic,
@@ -269,17 +333,19 @@ def build_document_mindmap(
         return {"mindmap": result}
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Mind map generation failed")
+        raise HTTPException(status_code=500, detail="Failed to generate mind map.")
+
 
 # ==================== COMPARATIVE ANALYSIS ENDPOINT ====================
 
 class CompareRequest(BaseModel):
-    query: str
-    target_a: str = ""
-    target_b: str = ""
-    language: str = "auto"
-    scope: str = "all"
+    query: str = Field(..., min_length=1, max_length=500)
+    target_a: str = Field("", max_length=200)
+    target_b: str = Field("", max_length=200)
+    language: Literal["en", "fr", "ar", "auto"] = "auto"
+    scope: Literal["single", "all"] = "all"
 
 
 @router.post("/documents/{document_id}/compare")
@@ -290,11 +356,11 @@ def compare_vault_concepts(
     req: CompareRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
     try:
         result = generate_comparative_analysis(
             current_user["id"],
-            document_id,
+            str(doc["id"]),
             req.query,
             req.target_a,
             req.target_b,
@@ -304,15 +370,18 @@ def compare_vault_concepts(
         return {"comparison": result}
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Comparative analysis failed")
+        raise HTTPException(status_code=500, detail="Failed to generate comparison.")
+
+
 # ==================== RESEARCH REPORT BUILDER ENDPOINT ====================
 
 class ReportRequest(BaseModel):
-    topic: str
-    report_style: str = "academic"
-    language: str = "auto"
-    scope: str = "all"
+    topic: str = Field(..., min_length=1, max_length=400)
+    report_style: str = Field("academic", max_length=40)
+    language: Literal["en", "fr", "ar", "auto"] = "auto"
+    scope: Literal["single", "all"] = "all"
 
 
 @router.post("/documents/{document_id}/report")
@@ -323,11 +392,11 @@ def build_research_report(
     req: ReportRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
     try:
         report = generate_research_report(
             current_user["id"],
-            document_id,
+            str(doc["id"]),
             req.topic,
             req.report_style,
             req.language,
@@ -336,25 +405,28 @@ def build_research_report(
         return {"report": report}
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))   
+    except Exception:
+        logger.exception("Research report generation failed")
+        raise HTTPException(status_code=500, detail="Failed to generate research report.")
+
+
 # ==================== SMART NOTES & BOOKMARKS ENDPOINTS ====================
 
 class NoteCreateRequest(BaseModel):
-    page_number: int = 1
-    title: str = ""
-    content: str
-    tag: str = "quote"
+    page_number: int = Field(1, ge=1)
+    title: str = Field("", max_length=200)
+    content: str = Field(..., min_length=1, max_length=10000)
+    tag: Literal["quote", "insight", "question", "reference"] = "quote"
 
 
 @router.get("/documents/{document_id}/notes")
 def get_document_notes(
     document_id: str,
-    scope: str = "all",
+    scope: Literal["single", "all"] = "all",
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    return list_user_notes(current_user["id"], document_id, scope)
+    doc = _assert_document_owner(document_id, current_user["id"])
+    return list_user_notes(current_user["id"], str(doc["id"]), scope)
 
 
 @router.post("/documents/{document_id}/notes")
@@ -363,11 +435,11 @@ def add_document_note(
     req: NoteCreateRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
     try:
         return create_user_note(
             current_user["id"],
-            document_id,
+            str(doc["id"]),
             req.page_number,
             req.title,
             req.content,
@@ -382,100 +454,83 @@ def remove_user_note(
     note_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    delete_user_note(current_user["id"], note_id)
+    clean_note_id = _validate_uuid(note_id, "note_id")
+    delete_user_note(current_user["id"], clean_note_id)
     return {"status": "deleted"}
+
+
 # ==================== CORE RAG, DOCUMENTS & EXPORT ====================
 
 class ChatRequest(BaseModel):
     document_id: str | None = None
     session_id: str | None = None
-    question: str
+    question: str = Field(..., min_length=1, max_length=8000)
     history: list[dict] | None = None
-    language: str = "en"
-    truncate_from_count: int | None = None
-    scope: str = "single"
+    language: Literal["en", "fr", "ar", "auto"] = "en"
+    truncate_from_count: int | None = Field(default=None, ge=0)
+    scope: Literal["single", "all", "general"] = "single"
 
 
 class DocxExportRequest(BaseModel):
-    title: str
-    content: str
-    filename: str = "FolioMind_Export.docx"
+    title: str = Field(..., max_length=250)
+    content: str = Field(..., max_length=500000)
+    filename: str = Field("FolioMind_Export.docx", max_length=180)
 
 
 @router.post("/export/docx")
+@limiter.limit("20/minute")
 def export_word_document(
+    request: Request,
     req: DocxExportRequest,
     current_user: dict = Depends(get_current_user),
 ):
     try:
         docx_bytes = generate_docx_bytes(req.title, req.content)
-        safe_ascii = (
-            re.sub(r"[^A-Za-z0-9_.-]+", "_", req.filename).strip("_")
-            or "FolioMind_Export.docx"
-        )
-        if not safe_ascii.lower().endswith(".docx"):
-            safe_ascii += ".docx"
-        raw_utf8 = (
-            req.filename
-            if req.filename.lower().endswith(".docx")
-            else f"{req.filename}.docx"
-        )
-        utf8_encoded = quote(raw_utf8)
-
+        disposition = _build_content_disposition(req.filename, ".docx", "FolioMind_Export")
         return StreamingResponse(
             iter([docx_bytes]),
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            headers={
-                "Content-Disposition": f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_encoded}"
-            },
+            headers={"Content-Disposition": disposition},
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("DOCX export failed")
+        raise HTTPException(status_code=500, detail="Failed to export Word document.")
+
+
 class PdfExportRequest(BaseModel):
-    title: str
-    content: str
-    filename: str = "FolioMind_Export.pdf"
-    language: str = "auto"
+    title: str = Field(..., max_length=250)
+    content: str = Field(..., max_length=500000)
+    filename: str = Field("FolioMind_Export.pdf", max_length=180)
+    language: Literal["en", "fr", "ar", "auto"] = "auto"
 
 
 @router.post("/export/pdf")
+@limiter.limit("20/minute")
 def export_pdf_document(
+    request: Request,
     req: PdfExportRequest,
     current_user: dict = Depends(get_current_user),
 ):
     try:
         pdf_bytes = generate_pdf_bytes(req.title, req.content, req.language)
-        safe_ascii = (
-            re.sub(r"[^A-Za-z0-9_.-]+", "_", req.filename).strip("_")
-            or "FolioMind_Export.pdf"
-        )
-        if not safe_ascii.lower().endswith(".pdf"):
-            safe_ascii += ".pdf"
-        raw_utf8 = (
-            req.filename
-            if req.filename.lower().endswith(".pdf")
-            else f"{req.filename}.pdf"
-        )
-        utf8_encoded = quote(raw_utf8)
-
+        disposition = _build_content_disposition(req.filename, ".pdf", "FolioMind_Export")
         return StreamingResponse(
             iter([pdf_bytes]),
             media_type="application/pdf",
-            headers={
-                "Content-Disposition": f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{utf8_encoded}"
-            },
+            headers={"Content-Disposition": disposition},
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("PDF export failed")
+        raise HTTPException(status_code=500, detail="Failed to export PDF document.")
 
 
 class SummaryRequest(BaseModel):
-    language: str = "auto"
+    language: Literal["en", "fr", "ar", "auto"] = "auto"
 
 
 class UrlIngestRequest(BaseModel):
-    url: str
-    language: str = "auto"
+    url: str = Field(..., min_length=4, max_length=2048)
+    language: Literal["en", "fr", "ar", "auto"] = "auto"
 
 
 @router.post("/documents/ingest-url")
@@ -491,8 +546,9 @@ def ingest_web_url(
         return res
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to index URL: {str(e)}")
+    except Exception:
+        logger.exception("URL ingestion failed")
+        raise HTTPException(status_code=500, detail="Failed to index URL.")
 
 
 @router.post("/documents/upload")
@@ -503,35 +559,53 @@ def upload_document(
     language: str = Form("auto"),
     current_user: dict = Depends(get_current_user),
 ):
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
+    safe_original_name = os.path.basename(file.filename or "").strip()
+    if not safe_original_name or not safe_original_name.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
+    safe_lang = language if language in ("en", "fr", "ar", "auto") else "auto"
     os.makedirs("storage/temp", exist_ok=True)
     temp_path = os.path.join("storage/temp", f"{uuid.uuid4()}.pdf")
 
     try:
-        with open(temp_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-
         max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
-        if os.path.getsize(temp_path) > max_bytes:
-            os.remove(temp_path)
-            raise HTTPException(
-                status_code=413,
-                detail=f"File exceeds maximum allowed size ({settings.MAX_UPLOAD_MB} MB).",
-            )
+        written = 0
+        checked_header = False
 
-        res = ingest_pdf_fast(temp_path, file.filename, current_user["id"], language)
+        with open(temp_path, "wb") as buffer:
+            while True:
+                chunk = file.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                if not checked_header:
+                    checked_header = True
+                    if b"%PDF-" not in chunk[:1024]:
+                        raise HTTPException(status_code=400, detail="Invalid PDF file header.")
+                written += len(chunk)
+                if written > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File exceeds maximum allowed size ({settings.MAX_UPLOAD_MB} MB).",
+                    )
+                buffer.write(chunk)
+
+        if written == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+        res = ingest_pdf_fast(temp_path, safe_original_name, current_user["id"], safe_lang)
         res.setdefault("source_type", "pdf")
         res.setdefault("source_url", None)
         res.setdefault("folder_id", None)
         return res
     except HTTPException:
-        raise
-    except Exception as e:
         if os.path.exists(temp_path):
             os.remove(temp_path)
-        raise HTTPException(status_code=500, detail=f"Failed to process PDF: {str(e)}")
+        raise
+    except Exception:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        logger.exception("PDF upload processing failed")
+        raise HTTPException(status_code=500, detail="Failed to process PDF.")
 
 
 @router.get("/documents/{document_id}/file")
@@ -540,14 +614,18 @@ def get_protected_document_file(
     current_user: dict = Depends(get_current_user),
 ):
     doc = _assert_document_owner(document_id, current_user["id"])
-    pdf_path = get_document_pdf_path(document_id, current_user["id"])
+    clean_doc_id = str(doc["id"])
+    pdf_path = get_document_pdf_path(clean_doc_id, current_user["id"])
     if not pdf_path:
         raise HTTPException(status_code=404, detail="PDF file missing from storage.")
+
+    safe_title = re.sub(r"[\r\n\"'\\]+", "_", os.path.basename(doc["title"] or "document")).strip()
+    download_name = safe_title if safe_title.lower().endswith(".pdf") else f"{safe_title}.pdf"
 
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",
-        filename=doc["title"] if doc["title"].lower().endswith(".pdf") else f"{doc['title']}.pdf",
+        filename=download_name,
     )
 
 
@@ -557,6 +635,7 @@ def get_document_structured_content(
     current_user: dict = Depends(get_current_user),
 ):
     doc = _assert_document_owner(document_id, current_user["id"])
+    clean_doc_id = str(doc["id"])
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -566,7 +645,7 @@ def get_document_structured_content(
                 WHERE document_id = %s::uuid
                 ORDER BY page_number ASC, id ASC;
                 """,
-                (document_id,),
+                (clean_doc_id,),
             )
             rows = cur.fetchall()
 
@@ -581,7 +660,7 @@ def get_document_structured_content(
     ]
 
     return {
-        "id": str(doc["id"]),
+        "id": clean_doc_id,
         "title": doc["title"],
         "total_pages": doc["total_pages"],
         "source_type": doc.get("source_type") or "pdf",
@@ -595,8 +674,8 @@ def document_indexing_status(
     document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    return get_job_status(document_id)
+    doc = _assert_document_owner(document_id, current_user["id"])
+    return get_job_status(str(doc["id"]))
 
 
 @router.post("/documents/{document_id}/cancel")
@@ -604,9 +683,10 @@ def cancel_document_indexing(
     document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    cancel_indexing_job(document_id)
-    cleanup_cancelled_document(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
+    clean_doc_id = str(doc["id"])
+    cancel_indexing_job(clean_doc_id)
+    cleanup_cancelled_document(clean_doc_id, current_user["id"])
     return {"status": "cancelled", "message": "Indexing stopped and document removed."}
 
 
@@ -638,11 +718,12 @@ def get_document(
     current_user: dict = Depends(get_current_user),
 ):
     doc = _assert_document_owner(document_id, current_user["id"])
-    doc["id"] = str(doc["id"])
+    clean_doc_id = str(doc["id"])
+    doc["id"] = clean_doc_id
     doc["folder_id"] = str(doc["folder_id"]) if doc.get("folder_id") else None
     doc["source_type"] = doc.get("source_type") or "pdf"
     doc["created_at"] = doc["created_at"].isoformat()
-    doc["job"] = get_job_status(document_id)
+    doc["job"] = get_job_status(clean_doc_id)
     return doc
 
 
@@ -651,9 +732,10 @@ def delete_document(
     document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    cancel_indexing_job(document_id)
-    cleanup_cancelled_document(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
+    clean_doc_id = str(doc["id"])
+    cancel_indexing_job(clean_doc_id)
+    cleanup_cancelled_document(clean_doc_id, current_user["id"])
     return {"message": "Document and vector indexes deleted successfully."}
 
 
@@ -662,8 +744,8 @@ def list_document_messages(
     document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    return get_chat_history(current_user["id"], document_id)
+    doc = _assert_document_owner(document_id, current_user["id"])
+    return get_chat_history(current_user["id"], str(doc["id"]))
 
 
 @router.delete("/documents/{document_id}/messages")
@@ -671,8 +753,8 @@ def delete_document_messages(
     document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
-    clear_chat_history(current_user["id"], document_id)
+    doc = _assert_document_owner(document_id, current_user["id"])
+    clear_chat_history(current_user["id"], str(doc["id"]))
     return {"status": "cleared", "message": "Chat history cleared."}
 
 
@@ -695,18 +777,19 @@ def regenerate_document_summary(
     req: SummaryRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
     try:
-        summary = generate_document_summary(current_user["id"], document_id, req.language)
+        summary = generate_document_summary(current_user["id"], str(doc["id"]), req.language)
         return {"summary": summary}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Summary generation failed")
+        raise HTTPException(status_code=500, detail="Failed to generate summary.")
 
 
 class StudyKitRequest(BaseModel):
-    language: str = "auto"
-    scope: str = "single"
-    topic: str = ""
+    language: Literal["en", "fr", "ar", "auto"] = "auto"
+    scope: Literal["single", "all"] = "single"
+    topic: str = Field("", max_length=250)
 
 
 @router.post("/documents/{document_id}/study-kit")
@@ -717,18 +800,19 @@ def create_document_study_kit(
     req: StudyKitRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
     try:
         return generate_study_kit(
-            current_user["id"], document_id, req.language, req.scope, req.topic
+            current_user["id"], str(doc["id"]), req.language, req.scope, req.topic
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Study kit generation failed")
+        raise HTTPException(status_code=500, detail="Failed to generate study kit.")
 
 
 class ExactSearchRequest(BaseModel):
-    query: str
-    scope: str = "single"
+    query: str = Field(..., max_length=200)
+    scope: Literal["single", "all"] = "single"
 
 
 @router.post("/documents/{document_id}/search")
@@ -737,16 +821,17 @@ def search_document_keywords(
     req: ExactSearchRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    _assert_document_owner(document_id, current_user["id"])
+    doc = _assert_document_owner(document_id, current_user["id"])
     if not req.query.strip():
         return {"results": []}
     try:
         results = search_exact_phrases(
-            current_user["id"], document_id, req.query, req.scope
+            current_user["id"], str(doc["id"]), req.query, req.scope
         )
         return {"results": results}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Exact search failed")
+        raise HTTPException(status_code=500, detail="Failed to search documents.")
 
 
 @router.post("/chat/stream")
@@ -759,19 +844,34 @@ def chat_stream(
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    if req.document_id and req.scope != "general":
-        _assert_document_owner(req.document_id, current_user["id"])
+    clean_doc_id = (req.document_id or "").strip() or None
+    clean_session_id = (req.session_id or "").strip() or None
+
+    if clean_doc_id:
+        if req.scope != "general":
+            doc = _assert_document_owner(clean_doc_id, current_user["id"])
+            clean_doc_id = str(doc["id"])
+        else:
+            clean_doc_id = _validate_uuid(clean_doc_id, "document_id")
+
+    if clean_session_id:
+        clean_session_id = _assert_session_owner(clean_session_id, current_user["id"])
 
     return StreamingResponse(
         stream_rag_answer(
             current_user["id"],
-            req.document_id,
+            clean_doc_id,
             req.question,
             req.history,
             req.language,
             req.truncate_from_count,
             req.scope,
-            req.session_id,
+            clean_session_id,
         ),
         media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

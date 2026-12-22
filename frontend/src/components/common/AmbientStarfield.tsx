@@ -17,27 +17,30 @@ export const AmbientStarfield: React.FC<AmbientStarfieldProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const prefersReducedMotion =
-      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = motionQuery?.matches ?? false;
 
     let animationFrameId = 0;
-    let width = 0;
-    let height = 0;
+    let width = 1;
+    let height = 1;
 
     const palette =
       variant === 'general'
-        ? ['rgba(52, 211, 153, 0.55)', 'rgba(110, 231, 183, 0.4)', 'rgba(226, 232, 240, 0.35)']
-        : ['rgba(167, 139, 250, 0.45)', 'rgba(52, 211, 153, 0.35)', 'rgba(226, 232, 240, 0.3)'];
+        ? ['rgba(52, 211, 153, 0.55)', 'rgba(56, 189, 248, 0.42)', 'rgba(226, 232, 240, 0.34)']
+        : ['rgba(148, 163, 255, 0.48)', 'rgba(125, 211, 252, 0.36)', 'rgba(226, 232, 240, 0.3)'];
 
-    const starCount = variant === 'general' ? 42 : 28;
+    const starCount = variant === 'general' ? 40 : 26;
     const stars = Array.from({ length: starCount }, () => ({
       x: Math.random(),
       y: Math.random(),
-      radius: 0.7 + Math.random() * 1.6,
+      radius: 0.7 + Math.random() * 1.5,
       speedY: (variant === 'general' ? 0.14 : 0.09) + Math.random() * 0.22,
-      driftX: (Math.random() - 0.5) * 0.08,
+      driftX: (Math.random() - 0.5) * 0.07,
       alpha: 0.2 + Math.random() * 0.65,
-      twinkleSpeed: 0.008 + Math.random() * 0.015,
+      twinkleSpeed: 0.008 + Math.random() * 0.014,
       color: palette[Math.floor(Math.random() * palette.length)],
     }));
 
@@ -53,37 +56,33 @@ export const AmbientStarfield: React.FC<AmbientStarfieldProps> = ({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    resize();
-    const observer = new ResizeObserver(resize);
-    if (canvas.parentElement) observer.observe(canvas.parentElement);
-
-    const draw = () => {
+    const drawFrame = (now: number) => {
       ctx.clearRect(0, 0, width, height);
 
-      // توهج علوي خفيف يلائم هوية التبويب
+      // Soft top ambient radial glow matching active workspace identity
       const glow = ctx.createRadialGradient(
         width * 0.5,
         height * 0.12,
         10,
         width * 0.5,
-        height * 0.25,
+        height * 0.3,
         Math.max(width, height) * 0.65
       );
       if (variant === 'general') {
         glow.addColorStop(0, 'rgba(16, 185, 129, 0.09)');
         glow.addColorStop(1, 'rgba(16, 185, 129, 0)');
       } else {
-        glow.addColorStop(0, 'rgba(139, 92, 246, 0.07)');
-        glow.addColorStop(1, 'rgba(139, 92, 246, 0)');
+        glow.addColorStop(0, 'rgba(99, 102, 241, 0.075)');
+        glow.addColorStop(1, 'rgba(99, 102, 241, 0)');
       }
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
 
       for (const star of stars) {
-        if (!prefersReducedMotion) {
-          star.y += star.speedY / Math.max(400, height * 0.45);
-          star.x += star.driftX / Math.max(400, width * 0.45);
-          star.alpha += Math.sin(performance.now() * star.twinkleSpeed) * 0.008;
+        if (!reducedMotion) {
+          star.y += star.speedY / Math.max(420, height * 0.45);
+          star.x += star.driftX / Math.max(420, width * 0.45);
+          star.alpha += Math.sin(now * star.twinkleSpeed) * 0.007;
         }
 
         if (star.y > 1.03) {
@@ -97,16 +96,16 @@ export const AmbientStarfield: React.FC<AmbientStarfieldProps> = ({
         const py = star.y * height;
         const clampedAlpha = Math.max(0.12, Math.min(0.85, star.alpha));
 
-        // ذيل خفيف للنجوم المتساقطة
+        // Subtle falling star trail
         ctx.beginPath();
         ctx.moveTo(px, py);
-        ctx.lineTo(px - star.driftX * 26, py - star.speedY * 36);
+        ctx.lineTo(px - star.driftX * 28, py - star.speedY * 38);
         ctx.strokeStyle = star.color;
         ctx.globalAlpha = clampedAlpha * 0.45;
         ctx.lineWidth = Math.max(0.6, star.radius * 0.65);
         ctx.stroke();
 
-        // نواة النجمة
+        // Star core
         ctx.beginPath();
         ctx.arc(px, py, star.radius, 0, Math.PI * 2);
         ctx.fillStyle = star.color;
@@ -115,15 +114,44 @@ export const AmbientStarfield: React.FC<AmbientStarfieldProps> = ({
       }
 
       ctx.globalAlpha = 1;
-      if (!prefersReducedMotion) {
-        animationFrameId = requestAnimationFrame(draw);
+    };
+
+    const tick = (now: number) => {
+      drawFrame(now);
+      if (!reducedMotion && !document.hidden) {
+        animationFrameId = requestAnimationFrame(tick);
       }
     };
 
-    draw();
+    const startOrStop = () => {
+      cancelAnimationFrame(animationFrameId);
+      drawFrame(performance.now());
+      if (!reducedMotion && !document.hidden) {
+        animationFrameId = requestAnimationFrame(tick);
+      }
+    };
+
+    const handleMotionChange = (event: MediaQueryListEvent) => {
+      reducedMotion = event.matches;
+      startOrStop();
+    };
+
+    resize();
+    const observer = new ResizeObserver(resize);
+    if (canvas.parentElement) observer.observe(canvas.parentElement);
+
+    startOrStop();
+    document.addEventListener('visibilitychange', startOrStop);
+    if (motionQuery && typeof motionQuery.addEventListener === 'function') {
+      motionQuery.addEventListener('change', handleMotionChange);
+    }
 
     return () => {
       cancelAnimationFrame(animationFrameId);
+      document.removeEventListener('visibilitychange', startOrStop);
+      if (motionQuery && typeof motionQuery.removeEventListener === 'function') {
+        motionQuery.removeEventListener('change', handleMotionChange);
+      }
       observer.disconnect();
     };
   }, [variant]);

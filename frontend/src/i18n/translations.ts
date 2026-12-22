@@ -24,6 +24,15 @@ export interface TranslationSchema {
   stopBtn: string;
   clearChatBtn: string;
   retryBtn: string;
+  copyBtn: string;
+  copiedBtn: string;
+  exportBtn: string;
+  exportMdLabel: string;
+  exportDocxLabel: string;
+  exportPdfLabel: string;
+  sendLabel: string;
+  closeLabel: string;
+  scoreLabel: string;
   libraryTitle: string;
   emptyLibrary: string;
   pages: string;
@@ -68,6 +77,7 @@ export interface TranslationSchema {
   scopeAll: string;
   scopeGeneral: string;
   suggestedPrompts: string[];
+  generalSuggestedPrompts: string[];
   quickActions: { label: string; prompt: string }[];
   searchingState: string;
   followUpLabel: string;
@@ -84,6 +94,31 @@ export interface TranslationSchema {
   features: string[];
   jumpTooltip: string;
   copyTooltip: string;
+  pdfViewer: {
+    loadError: string;
+    openNewTab: string;
+    loading: string;
+    unavailable: string;
+    showNativeToolbar: string;
+    hideNativeToolbar: string;
+    previousPage: string;
+    nextPage: string;
+  };
+  exportPdf: {
+    defaultTitle: string;
+    questionLabel: string;
+    assistantLabel: string;
+    generalModeLabel: string;
+    assistantModeLabel: string;
+    quizTitle: string;
+    flashcardsTitle: string;
+    explanationLabel: string;
+    frontLabel: string;
+    backLabel: string;
+    sourcesLabel: string;
+    footerText: string;
+    popupBlocked: string;
+  };
   auth: {
     loginTitle: string;
     registerTitle: string;
@@ -139,6 +174,15 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     stopBtn: 'Stop',
     clearChatBtn: 'Clear Chat',
     retryBtn: 'Retry',
+    copyBtn: 'Copy',
+    copiedBtn: 'Copied',
+    exportBtn: 'Export',
+    exportMdLabel: 'Markdown (.md)',
+    exportDocxLabel: 'Word (.docx)',
+    exportPdfLabel: 'PDF (.pdf)',
+    sendLabel: 'Send',
+    closeLabel: 'Close',
+    scoreLabel: 'Score',
     libraryTitle: 'Knowledge Vault',
     emptyLibrary: 'No documents in this view',
     pages: 'pages',
@@ -188,6 +232,11 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
       'List the main chapters with page numbers',
       'Compare key concepts across all documents in my vault',
     ],
+    generalSuggestedPrompts: [
+      'Build a study roadmap to master Retrieval-Augmented Generation',
+      'Write a clean Python FastAPI endpoint with async streaming',
+      'Draft a structured project summary I can export to PDF',
+    ],
     quickActions: [
       { label: 'Summarize', prompt: 'Provide a clear, structured summary of the key points with page citations.' },
       { label: 'Explain Simply', prompt: 'Explain the main concepts in simple, intuitive terms.' },
@@ -210,6 +259,31 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     features: ['AI Research Report Builder', 'Comparative Evidence Matrix', 'PDF & Web URL Ingestion'],
     jumpTooltip: 'Jump to page',
     copyTooltip: 'Copy response',
+    pdfViewer: {
+      loadError: 'Unable to load protected PDF document.',
+      openNewTab: 'Open in new tab',
+      loading: 'Loading PDF...',
+      unavailable: 'PDF unavailable.',
+      showNativeToolbar: 'Show zoom, find & print controls',
+      hideNativeToolbar: 'Hide browser PDF toolbar',
+      previousPage: 'Previous page',
+      nextPage: 'Next page',
+    },
+    exportPdf: {
+      defaultTitle: 'FolioMind Export',
+      questionLabel: 'Question',
+      assistantLabel: 'FolioMind AI',
+      generalModeLabel: 'General AI • FolioMind',
+      assistantModeLabel: 'Document Assistant • FolioMind',
+      quizTitle: 'Interactive Quiz',
+      flashcardsTitle: 'Flashcards',
+      explanationLabel: 'Explanation',
+      frontLabel: 'Front',
+      backLabel: 'Back',
+      sourcesLabel: 'Sources',
+      footerText: 'FolioMind Research Workspace',
+      popupBlocked: 'Pop-up window was blocked by your browser. Please allow pop-ups to export as PDF.',
+    },
     auth: {
       loginTitle: 'Sign in to FolioMind',
       registerTitle: 'Create your Research Vault',
@@ -263,6 +337,15 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     stopBtn: 'Arrêter',
     clearChatBtn: 'Effacer',
     retryBtn: 'Réessayer',
+    copyBtn: 'Copier',
+    copiedBtn: 'Copié',
+    exportBtn: 'Exporter',
+    exportMdLabel: 'Markdown (.md)',
+    exportDocxLabel: 'Word (.docx)',
+    exportPdfLabel: 'PDF (.pdf)',
+    sendLabel: 'Envoyer',
+    closeLabel: 'Fermer',
+    scoreLabel: 'Score',
     libraryTitle: 'Bibliothèque',
     emptyLibrary: 'Aucun document dans cette vue',
     pages: 'pages',
@@ -312,6 +395,11 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
       'Liste les chapitres principaux avec leurs pages',
       'Compare les idées clés entre tous les livres de la bibliothèque',
     ],
+    generalSuggestedPrompts: [
+      'Propose un plan structuré pour apprendre le RAG de A à Z',
+      'Écris un endpoint FastAPI asynchrone propre en Python',
+      'Rédige une fiche de synthèse prête à exporter en PDF',
+    ],
     quickActions: [
       { label: 'Résumer', prompt: 'Fais un résumé clair et structuré des points essentiels avec citations.' },
       { label: 'Expliquer simplement', prompt: 'Explique les concepts principaux de façon simple et pédagogique.' },
@@ -334,6 +422,31 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     features: ['Générateur de Rapports IA', 'Matrice Comparative de Preuves', 'PDF & Articles Web (URL)'],
     jumpTooltip: 'Aller à la page',
     copyTooltip: 'Copier la réponse',
+    pdfViewer: {
+      loadError: 'Impossible de charger le document PDF protégé.',
+      openNewTab: 'Ouvrir dans un nouvel onglet',
+      loading: 'Chargement du PDF...',
+      unavailable: 'PDF indisponible.',
+      showNativeToolbar: 'Afficher les outils zoom, recherche et impression',
+      hideNativeToolbar: 'Masquer la barre PDF du navigateur',
+      previousPage: 'Page précédente',
+      nextPage: 'Page suivante',
+    },
+    exportPdf: {
+      defaultTitle: 'Export FolioMind',
+      questionLabel: 'Question',
+      assistantLabel: 'FolioMind AI',
+      generalModeLabel: 'IA Générale • FolioMind',
+      assistantModeLabel: 'Assistant Documentaire • FolioMind',
+      quizTitle: 'Quiz interactif',
+      flashcardsTitle: 'Flashcards',
+      explanationLabel: 'Explication',
+      frontLabel: 'Recto',
+      backLabel: 'Verso',
+      sourcesLabel: 'Sources',
+      footerText: 'Espace de Recherche FolioMind',
+      popupBlocked: 'La fenêtre contextuelle a été bloquée par le navigateur. Autorisez les pop-ups pour exporter en PDF.',
+    },
     auth: {
       loginTitle: 'Connexion à FolioMind',
       registerTitle: 'Créer votre espace de recherche',
@@ -387,6 +500,15 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     stopBtn: 'إيقاف',
     clearChatBtn: 'مسح المحادثة',
     retryBtn: 'إعادة المحاولة',
+    copyBtn: 'نسخ',
+    copiedBtn: 'تم النسخ',
+    exportBtn: 'تصدير',
+    exportMdLabel: 'Markdown (.md)',
+    exportDocxLabel: 'Word (.docx)',
+    exportPdfLabel: 'PDF (.pdf)',
+    sendLabel: 'إرسال',
+    closeLabel: 'إغلاق',
+    scoreLabel: 'الصلة',
     libraryTitle: 'خزنة المعرفة',
     emptyLibrary: 'لا توجد مستندات في هذا القسم',
     pages: 'صفحة',
@@ -436,6 +558,11 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
       'استخرج فهرس الأبواب والأقسام الرئيسية مع أرقام الصفحات',
       'قارن بين أبرز المواضيع الواردة في جميع مصادر الخزنة',
     ],
+    generalSuggestedPrompts: [
+      'ضع خطة عملية متدرجة لتعلّم تقنية RAG وتطبيقها',
+      'اكتب مسار FastAPI نظيف في Python مع البث المباشر SSE',
+      'أعدّ ورقة ملخص منظمة جاهزة للتصدير بصيغة PDF',
+    ],
     quickActions: [
       { label: 'تلخيص شامل', prompt: 'قدّم ملخصاً منظماً وواضحاً لأهم الأفكار مع أرقام الصفحات.' },
       { label: 'شرح مبسط', prompt: 'اشرح المفاهيم الرئيسية بأسلوب مبسط وواضح مع أمثلة.' },
@@ -458,6 +585,31 @@ export const TRANSLATIONS: Record<LangCode, TranslationSchema> = {
     features: ['مُنشئ الأبحاث والتقارير الموثّقة', 'مقارنة المصادر ومصفوفة الأدلة', 'فهرسة PDF وروابط الويب'],
     jumpTooltip: 'الانتقال إلى الصفحة',
     copyTooltip: 'نسخ الإجابة',
+    pdfViewer: {
+      loadError: 'تعذّر تحميل ملف PDF المحمي.',
+      openNewTab: 'فتح في تبويب جديد',
+      loading: 'جاري تحميل ملف PDF...',
+      unavailable: 'ملف PDF غير متاح.',
+      showNativeToolbar: 'إظهار أدوات التكبير والبحث والطباعة',
+      hideNativeToolbar: 'إخفاء شريط PDF الخاص بالمتصفح',
+      previousPage: 'الصفحة السابقة',
+      nextPage: 'الصفحة التالية',
+    },
+    exportPdf: {
+      defaultTitle: 'تصدير FolioMind',
+      questionLabel: 'السؤال',
+      assistantLabel: 'FolioMind AI',
+      generalModeLabel: 'مساعد عام • FolioMind',
+      assistantModeLabel: 'مساعد المستندات • FolioMind',
+      quizTitle: 'الاختبار التفاعلي',
+      flashcardsTitle: 'البطاقات التعليمية',
+      explanationLabel: 'التعليل',
+      frontLabel: 'الوجه',
+      backLabel: 'الظهر',
+      sourcesLabel: 'المصادر',
+      footerText: 'مساحة البحث FolioMind',
+      popupBlocked: 'حظر المتصفح النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة للتصدير كـ PDF.',
+    },
     auth: {
       loginTitle: 'تسجيل الدخول إلى FolioMind',
       registerTitle: 'إنشاء خزنة معرفة خاصة بك',

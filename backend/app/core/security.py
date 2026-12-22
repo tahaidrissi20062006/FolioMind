@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import uuid
 import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -16,10 +17,10 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
-        return bcrypt.checkpw(
-            plain_password.encode("utf-8"),
-            hashed_password.encode("utf-8"),
-        )
+        plain_bytes = plain_password.encode("utf-8")
+        if len(plain_bytes) > 72:
+            return False
+        return bcrypt.checkpw(plain_bytes, hashed_password.encode("utf-8"))
     except Exception:
         return False
 
@@ -41,6 +42,7 @@ def decode_access_token(token: str) -> dict:
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
+            options={"require": ["exp", "sub"]},
         )
     except jwt.ExpiredSignatureError:
         raise HTTPException(
@@ -64,8 +66,10 @@ def get_current_user(
         )
 
     payload = decode_access_token(credentials.credentials)
-    user_id = payload.get("sub")
-    if not user_id:
+    raw_user_id = payload.get("sub")
+    try:
+        user_id = str(uuid.UUID(str(raw_user_id)))
+    except (ValueError, TypeError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token payload.",

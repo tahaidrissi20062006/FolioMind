@@ -1,4 +1,21 @@
-﻿from pydantic_settings import BaseSettings
+﻿import logging
+import os
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_JWT_SECRET = "change-this-secret-key-in-production-foliomind-2026"
+
+
+def _is_production_runtime() -> bool:
+    env_name = (os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "").strip().lower()
+    return bool(
+        env_name in ("prod", "production")
+        or os.getenv("RENDER")
+        or os.getenv("RENDER_SERVICE_ID")
+        or os.getenv("SPACE_ID")
+    )
 
 
 class Settings(BaseSettings):
@@ -12,7 +29,7 @@ class Settings(BaseSettings):
     FOLIOMIND_AI_MODEL: str = "foliomind-ai"
 
     # Security & Auth
-    JWT_SECRET_KEY: str = "change-this-secret-key-in-production-foliomind-2026"
+    JWT_SECRET_KEY: str = _DEFAULT_JWT_SECRET
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
 
@@ -26,9 +43,21 @@ class Settings(BaseSettings):
     MAX_UPLOAD_MB: int = 200
     MAX_OCR_PAGES: int = 80
 
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_jwt_secret(self) -> "Settings":
+        secret = (self.JWT_SECRET_KEY or "").strip()
+        is_weak = not secret or secret == _DEFAULT_JWT_SECRET or len(secret) < 32
+        if is_weak:
+            if _is_production_runtime():
+                raise ValueError(
+                    "JWT_SECRET_KEY must be set to a strong secret (at least 32 characters) in production."
+                )
+            logger.warning(
+                "Using default or short JWT_SECRET_KEY. Set a strong 32+ char secret before deploying."
+            )
+        return self
 
 
 settings = Settings()

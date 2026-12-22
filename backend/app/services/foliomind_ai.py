@@ -1,19 +1,34 @@
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import logging
 import os
 import re
-from dataclasses import dataclass
+import threading
 from urllib.parse import urlparse
-from concurrent.futures import ThreadPoolExecutor
 import httpx
 from openai import OpenAI
 from google import genai
 from google.genai import types
 from app.core.config import settings
 
+logger = logging.getLogger(__name__)
+
 GEMINI_MODEL = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 
 _BASE_URL = (getattr(settings, "FOLIOMIND_AI_BASE_URL", "") or "").strip()
 _AI_MODEL = (getattr(settings, "FOLIOMIND_AI_MODEL", "") or "foliomind-ai").strip()
 _AI_API_KEY = (getattr(settings, "FOLIOMIND_AI_API_KEY", "") or "").strip() or "sk-global-placeholder"
+
+_CODE_SPLIT_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`)")
+_PAREN_CITE_RE = re.compile(
+    r"\(\s*(p\.|page|ص)\s*:?\s*(\d+(?:\s*[,،]\s*(?:(?:p\.|page|ص)\s*:?\s*)?\d+)*)\s*\)",
+    flags=re.IGNORECASE,
+)
+_DUP_BRACKET_CITE_RE = re.compile(
+    r"(\[(?:p\.?|page|ص)\s*:?\s*\d+\])(?:\s*\1)+",
+    flags=re.IGNORECASE,
+)
 
 
 def _is_local_base_url(url: str) -> bool:
@@ -59,7 +74,10 @@ ai_client = (
     else None
 )
 
-_EMBEDDING_CACHE: dict[str, list[float]] = {}
+_EMBED_CACHE_MAX = 256
+_EMBEDDING_CACHE: OrderedDict[str, list[float]] = OrderedDict()
+_EMBED_CACHE_LOCK = threading.Lock()
+_EMBED_EXECUTOR = ThreadPoolExecutor(max_workers=4)
 
 
 @dataclass
@@ -72,9 +90,39 @@ class GenerateResponse:
     text: str
 
 
+def _replace_paren_citation(match: re.Match) -> str:
+    raw_marker = match.group(1).strip()
+    label = "ص:" if raw_marker == "ص" else "p."
+    numbers = re.findall(r"\d+", match.group(2))
+    unique_nums: list[str] = []
+    for num in numbers:
+        if num not in unique_nums:
+            unique_nums.append(num)
+    return " ".join(f"[{label} {n}]" for n in unique_nums)
+
+
+def normalize_citations_safe(text: str) -> str:
+    """Convert parenthetical page citations into clickable [p. N] badges outside code blocks."""
+    if not text:
+        return text
+    segments = _CODE_SPLIT_RE.split(text)
+    normalized_parts: list[str] = []
+    for seg in segments:
+        if not seg:
+            continue
+        if (seg.startswith("```") and seg.endswith("```")) or (
+            seg.startswith("`") and seg.endswith("`")
+        ):
+            normalized_parts.append(seg)
+            continue
+        updated = _PAREN_CITE_RE.sub(_replace_paren_citation, seg)
+        updated = _DUP_BRACKET_CITE_RE.sub(r"\1", updated)
+        normalized_parts.append(updated)
+    return "".join(normalized_parts)
+
+
 def _normalize_citations(text: str) -> str:
-    # Convert parenthetical page citations like (p. 12) or (ص: 12) into clickable [p. 12] badges
-    return re.sub(r"\(\s*(p\.|ص\s*:?)\s*(\d+)\s*\)", r"[\1 \2]", text)
+    return normalize_citations_safe(text)
 
 
 def _clean_json_output(output: str) -> str:
@@ -232,7 +280,7 @@ class _ModelsAdapter:
             return GenerateResponse(text=_normalize_citations(output))
         except Exception as exc:
             if _gemini_fallback is not None:
-                print(f"[FolioMind AI] Primary engine failed ({exc}); falling back to Gemini.")
+                logger.warning("Primary AI engine failed (%s); falling back to Gemini.", exc)
                 return _gemini_generate_content(contents, config=config, force_json=force_json)
             raise
 
@@ -258,7 +306,7 @@ class _ModelsAdapter:
                     yield StreamChunk(text=_normalize_citations(delta))
         except Exception as exc:
             if not yielded_any and _gemini_fallback is not None:
-                print(f"[FolioMind AI] Primary stream failed ({exc}); falling back to Gemini.")
+                logger.warning("Primary AI stream failed (%s); falling back to Gemini.", exc)
                 yield from _gemini_stream(contents, config=config)
                 return
             raise
@@ -276,8 +324,14 @@ def embed_query_fast(question: str) -> list[float] | None:
     if _gemini_fallback is None:
         return None
     cache_key = question.strip().lower()
-    if cache_key in _EMBEDDING_CACHE:
-        return _EMBEDDING_CACHE[cache_key]
+    if not cache_key:
+        return None
+
+    with _EMBED_CACHE_LOCK:
+        cached = _EMBEDDING_CACHE.get(cache_key)
+        if cached is not None:
+            _EMBEDDING_CACHE.move_to_end(cache_key)
+            return cached
 
     def _call_embed():
         res = _gemini_fallback.models.embed_content(
@@ -290,16 +344,17 @@ def embed_query_fast(question: str) -> list[float] | None:
         )
         return res.embeddings[0].values
 
-    pool = ThreadPoolExecutor(max_workers=1)
+    future = _EMBED_EXECUTOR.submit(_call_embed)
     try:
-        vec = pool.submit(_call_embed).result(timeout=8.0)
-        pool.shutdown(wait=False)
-        if len(_EMBEDDING_CACHE) > 256:
-            _EMBEDDING_CACHE.clear()
-        _EMBEDDING_CACHE[cache_key] = vec
+        vec = future.result(timeout=8.0)
+        with _EMBED_CACHE_LOCK:
+            _EMBEDDING_CACHE[cache_key] = vec
+            _EMBEDDING_CACHE.move_to_end(cache_key)
+            while len(_EMBEDDING_CACHE) > _EMBED_CACHE_MAX:
+                _EMBEDDING_CACHE.popitem(last=False)
         return vec
     except Exception:
-        pool.shutdown(wait=False, cancel_futures=True)
+        future.cancel()
         return None
 
 
@@ -359,7 +414,7 @@ def _try_cloud_stream(contents: list, system_instruction: str, temperature: floa
             for chunk in stream:
                 text = getattr(chunk, "text", None)
                 if text:
-                    yield StreamChunk(text=text)
+                    yield StreamChunk(text=_normalize_citations(text))
 
         it = _gen()
         first = next(it, None)
@@ -385,7 +440,7 @@ def open_stream_with_fallback(
         return _try_local_stream(contents, system_instruction, temperature)
     except Exception as exc:
         if _gemini_fallback is not None:
-            print(f"[FolioMind AI] Local stream unavailable ({exc}); switching to Gemini cloud.")
+            logger.warning("Local stream unavailable (%s); switching to Gemini cloud.", exc)
             return _try_cloud_stream(contents, system_instruction, temperature)
         raise RuntimeError(f"{_AI_MODEL}: local engine unavailable and no cloud fallback configured.")
 
@@ -398,7 +453,7 @@ def open_general_cloud_stream(
             return _try_cloud_stream(contents, system_instruction, temperature)
         except Exception as exc:
             if ai_client is not None and not _PREFER_CLOUD_ONLY:
-                print(f"[FolioMind AI] Cloud stream failed ({exc}); falling back to local engine.")
+                logger.warning("Cloud stream failed (%s); falling back to local engine.", exc)
                 return _try_local_stream(contents, system_instruction, temperature)
             raise
     return _try_local_stream(contents, system_instruction, temperature)

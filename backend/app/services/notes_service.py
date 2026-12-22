@@ -8,7 +8,7 @@ def ensure_notes_schema() -> None:
                 """
                 CREATE TABLE IF NOT EXISTS document_notes (
                     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                    user_id UUID NOT NULL,
+                    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
                     page_number INT NOT NULL DEFAULT 1,
                     title TEXT NOT NULL DEFAULT '',
@@ -24,6 +24,7 @@ def ensure_notes_schema() -> None:
                 ON document_notes (user_id, document_id, created_at DESC);
                 """
             )
+        conn.commit()
 
 
 def list_user_notes(
@@ -84,7 +85,7 @@ def create_user_note(
     content: str,
     tag: str = "quote",
 ) -> dict:
-    clean_content = content.strip()
+    clean_content = content.strip()[:10000]
     if not clean_content:
         raise ValueError("Note content cannot be empty.")
 
@@ -93,10 +94,18 @@ def create_user_note(
         clean_tag = "quote"
 
     safe_page = max(1, int(page_number or 1))
-    clean_title = title.strip()
+    clean_title = title.strip()[:160]
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "SELECT title FROM documents WHERE id = %s::uuid AND user_id = %s::uuid;",
+                (document_id, user_id),
+            )
+            doc_row = cur.fetchone()
+            if not doc_row:
+                raise LookupError("Document not found.")
+
             cur.execute(
                 """
                 INSERT INTO document_notes (user_id, document_id, page_number, title, content, tag)
@@ -106,17 +115,12 @@ def create_user_note(
                 (user_id, document_id, safe_page, clean_title, clean_content, clean_tag),
             )
             row = cur.fetchone()
-
-            cur.execute(
-                "SELECT title FROM documents WHERE id = %s::uuid;",
-                (document_id,),
-            )
-            doc_row = cur.fetchone()
+        conn.commit()
 
     return {
         "id": str(row["id"]),
         "document_id": str(row["document_id"]),
-        "document_title": doc_row["title"] if doc_row else "",
+        "document_title": doc_row["title"],
         "page_number": int(row["page_number"]),
         "title": row["title"],
         "content": row["content"],
@@ -135,3 +139,4 @@ def delete_user_note(user_id: str, note_id: str) -> None:
                 """,
                 (note_id, user_id),
             )
+        conn.commit()

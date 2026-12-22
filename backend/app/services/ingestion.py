@@ -78,7 +78,7 @@ def chunk_page_text(
                 "content": chunk_content,
             })
 
-        start = end - overlap if end < text_len else text_len
+        start = max(start + 1, end - overlap) if end < text_len else text_len
 
     return chunks
 
@@ -174,6 +174,10 @@ def embed_single_batch(
                 ),
             )
             vectors = [emb.values for emb in response.embeddings]
+            if len(vectors) != len(chunk_ids):
+                raise RuntimeError(
+                    f"Embedding count mismatch: expected {len(chunk_ids)}, got {len(vectors)}"
+                )
             return batch_index, list(zip(chunk_ids, vectors))
         except Exception as e:
             if attempt == 2:
@@ -350,25 +354,28 @@ def run_background_vectorization(
                         return
 
                     _, id_vector_pairs = future.result()
+                    if not id_vector_pairs:
+                        raise RuntimeError("Embedding batch returned empty results.")
+
+                    chunk_ids = [int(cid) for cid, _ in id_vector_pairs]
+                    vec_literals = [f"[{','.join(map(str, vec))}]" for _, vec in id_vector_pairs]
 
                     with get_db_connection() as conn:
                         with conn.cursor() as cur:
                             cur.execute(
-                                "CREATE TEMP TABLE tmp_vec (id BIGINT, emb VECTOR(768)) ON COMMIT DROP;"
-                            )
-                            with cur.copy("COPY tmp_vec (id, emb) FROM STDIN") as copy:
-                                for cid, vec in id_vector_pairs:
-                                    vec_str = f"[{','.join(map(str, vec))}]"
-                                    copy.write_row((cid, vec_str))
-                            cur.execute(
                                 """
                                 UPDATE document_chunks AS dc
-                                SET embedding = tv.emb
-                                FROM tmp_vec AS tv
-                                WHERE dc.id = tv.id;
-                                """
+                                SET embedding = tv.emb::vector(768)
+                                FROM unnest(%s::bigint[], %s::text[]) AS tv(id, emb)
+                                WHERE dc.id = tv.id AND dc.document_id = %s::uuid;
+                                """,
+                                (chunk_ids, vec_literals, document_id),
                             )
+                            updated_count = cur.rowcount or 0
                         conn.commit()
+
+                    if updated_count == 0:
+                        raise RuntimeError("No document chunk rows were updated with embeddings.")
 
                     processed_rows += len(id_vector_pairs)
                     id_vector_pairs.clear()
@@ -390,7 +397,15 @@ def run_background_vectorization(
             return
 
         update_job_status(document_id, "indexing", 92, "Generating executive summary...")
-        summary = generate_fast_executive_summary(title, total_pages, chunks, language)
+        try:
+            summary = generate_fast_executive_summary(title, total_pages, chunks, language)
+            final_step = "Fully indexed"
+        except Exception:
+            summary = (
+                "Document vectors are indexed and ready for chat. "
+                "Executive summary could not be generated automatically; click Regenerate Summary to retry."
+            )
+            final_step = "Indexed (summary pending)"
 
         if is_job_cancelled(document_id):
             cleanup_cancelled_document(document_id, user_id)
@@ -404,7 +419,7 @@ def run_background_vectorization(
                 )
             conn.commit()
 
-        update_job_status(document_id, "ready", 100, "Fully indexed")
+        update_job_status(document_id, "ready", 100, final_step)
 
     except Exception as e:
         if is_job_cancelled(document_id):
@@ -541,6 +556,8 @@ def ingest_pdf_fast(
     total_pages = len(doc_probe)
     doc_probe.close()
     _free_fitz_memory()
+    if total_pages == 0:
+        raise ValueError("PDF file contains no pages.")
 
     placeholder_summary = (
         "Executive summary is being synthesized in the background while you explore the document..."

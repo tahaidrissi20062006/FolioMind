@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -58,6 +58,8 @@ import { MindMapTab } from './components/tabs/MindMapTab';
 import { CompareTab } from './components/tabs/CompareTab';
 import { ReportTab } from './components/tabs/ReportTab';
 import { NotesTab } from './components/tabs/NotesTab';
+import { GeneralAiGlyph } from './components/common/GeneralAiGlyph';
+import { AmbientStarfield } from './components/common/AmbientStarfield';
 import {
   buildFullChatMarkdown,
   downloadMarkdownFile,
@@ -71,11 +73,42 @@ const LANG_OPTIONS: { code: LangCode; label: string }[] = [
   { code: 'ar', label: 'عربي' },
 ];
 
+const DEFAULT_SIDEBAR_WIDTH = 248;
+const MIN_SIDEBAR_WIDTH = 216;
+const MAX_SIDEBAR_WIDTH = 360;
+
+const DEFAULT_STUDIO_WIDTH = 236;
+const MIN_STUDIO_WIDTH = 204;
+const MAX_STUDIO_WIDTH = 330;
+
+const DEFAULT_READER_RATIO = 0.48;
+const MIN_READER_RATIO = 0.28;
+const MAX_READER_RATIO = 0.72;
+
+type ResizeTarget = 'sidebar' | 'reader' | 'studio' | null;
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
+}
+
+function readStoredNumber(key: string, fallback: number, min: number, max: number): number {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clamp(parsed, min, max) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function FolioMindLogo({ className = 'w-6 h-6' }: { className?: string }) {
+  const gradId = useId();
   return (
     <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
       <defs>
-        <linearGradient id="fmLogoGrad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+        <linearGradient id={gradId} x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#ECEEF2" />
           <stop offset="55%" stopColor="#94A3FF" />
           <stop offset="100%" stopColor="#7DD3FC" />
@@ -83,14 +116,14 @@ function FolioMindLogo({ className = 'w-6 h-6' }: { className?: string }) {
       </defs>
       <path
         d="M5 10.5C5 8.567 6.567 7 8.5 7H14C15.105 7 16 7.895 16 9V25C16 23.895 15.105 23 14 23H7.5C6.119 23 5 21.881 5 20.5V10.5Z"
-        stroke="url(#fmLogoGrad)"
+        stroke={`url(#${gradId})`}
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
         d="M27 10.5C27 8.567 25.433 7 23.5 7H18C16.895 7 16 7.895 16 9V25C16 23.895 16.895 23 18 23H24.5C25.881 23 27 21.881 27 20.5V10.5Z"
-        stroke="url(#fmLogoGrad)"
+        stroke={`url(#${gradId})`}
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -103,153 +136,116 @@ function FolioMindLogo({ className = 'w-6 h-6' }: { className?: string }) {
   );
 }
 
-/** أيقونة عصرية بديلة للروبوت في IA Générale */
-function GeneralAiGlyph({ className = 'w-4 h-4' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <defs>
-        <linearGradient id="fmGeneralGlyphGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#34D399" />
-          <stop offset="100%" stopColor="#38BDF8" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M12 2.75L14.45 9.55L21.25 12L14.45 14.45L12 21.25L9.55 14.45L2.75 12L9.55 9.55L12 2.75Z"
-        stroke="url(#fmGeneralGlyphGrad)"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="2.1" fill="url(#fmGeneralGlyphGrad)" />
-      <circle cx="18.6" cy="5.4" r="1.15" fill="#6EE7B7" />
-    </svg>
-  );
+interface ExportDropdownProps {
+  messages: ChatMessage[];
+  exportTitle: string;
+  exportBaseName: string;
+  lang: LangCode;
+  variant: 'assistant' | 'general';
+  modeLabel: string;
 }
 
-/** خلفية نجوم متساقطة هادئة متلائمة مع Assistant و IA Générale */
-function AmbientStarfield({ variant }: { variant: 'assistant' | 'general' }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+function ExportDropdown({
+  messages,
+  exportTitle,
+  exportBaseName,
+  lang,
+  variant,
+  modeLabel,
+}: ExportDropdownProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    let rafId = 0;
-    let width = 1;
-    let height = 1;
-
-    const palette =
-      variant === 'general'
-        ? ['rgba(52, 211, 153, 0.55)', 'rgba(56, 189, 248, 0.42)', 'rgba(226, 232, 240, 0.34)']
-        : ['rgba(148, 163, 255, 0.48)', 'rgba(125, 211, 252, 0.36)', 'rgba(226, 232, 240, 0.3)'];
-
-    const count = variant === 'general' ? 40 : 26;
-    const stars = Array.from({ length: count }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      r: 0.7 + Math.random() * 1.5,
-      vy: (variant === 'general' ? 0.14 : 0.09) + Math.random() * 0.22,
-      vx: (Math.random() - 0.5) * 0.07,
-      alpha: 0.2 + Math.random() * 0.65,
-      twinkle: 0.008 + Math.random() * 0.014,
-      color: palette[Math.floor(Math.random() * palette.length)],
-    }));
-
-    const resize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const rect = parent.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = Math.max(1, Math.floor(rect.width));
-      height = Math.max(1, Math.floor(rect.height));
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-
-    resize();
-    const observer = new ResizeObserver(resize);
-    if (canvas.parentElement) observer.observe(canvas.parentElement);
-
-    const render = (now: number) => {
-      ctx.clearRect(0, 0, width, height);
-
-      const radial = ctx.createRadialGradient(
-        width * 0.5,
-        height * 0.12,
-        10,
-        width * 0.5,
-        height * 0.3,
-        Math.max(width, height) * 0.65
-      );
-      if (variant === 'general') {
-        radial.addColorStop(0, 'rgba(16, 185, 129, 0.09)');
-        radial.addColorStop(1, 'rgba(16, 185, 129, 0)');
-      } else {
-        radial.addColorStop(0, 'rgba(99, 102, 241, 0.075)');
-        radial.addColorStop(1, 'rgba(99, 102, 241, 0)');
-      }
-      ctx.fillStyle = radial;
-      ctx.fillRect(0, 0, width, height);
-
-      for (const s of stars) {
-        if (!prefersReducedMotion) {
-          s.y += s.vy / Math.max(420, height * 0.45);
-          s.x += s.vx / Math.max(420, width * 0.45);
-          s.alpha += Math.sin(now * s.twinkle) * 0.007;
-        }
-        if (s.y > 1.03) {
-          s.y = -0.03;
-          s.x = Math.random();
-        }
-        if (s.x > 1.03) s.x = -0.03;
-        if (s.x < -0.03) s.x = 1.03;
-
-        const px = s.x * width;
-        const py = s.y * height;
-        const a = Math.max(0.12, Math.min(0.85, s.alpha));
-
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - s.vx * 28, py - s.vy * 38);
-        ctx.strokeStyle = s.color;
-        ctx.globalAlpha = a * 0.45;
-        ctx.lineWidth = Math.max(0.6, s.r * 0.65);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(px, py, s.r, 0, Math.PI * 2);
-        ctx.fillStyle = s.color;
-        ctx.globalAlpha = a;
-        ctx.fill();
-      }
-
-      ctx.globalAlpha = 1;
-      if (!prefersReducedMotion) {
-        rafId = requestAnimationFrame(render);
+    if (!isOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
       }
     };
-
-    rafId = requestAnimationFrame(render);
-
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
     return () => {
-      cancelAnimationFrame(rafId);
-      observer.disconnect();
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
     };
-  }, [variant]);
+  }, [isOpen]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full z-0"
-    />
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] font-medium text-[#D7DBE3] hover:text-white transition cursor-pointer"
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+      >
+        <Download className="w-3 h-3" />
+        <span>Export</span>
+        <ChevronDown className="w-3 h-3 opacity-70" />
+      </button>
+
+      {isOpen && (
+        <div
+          role="menu"
+          className="animate-popover absolute end-0 mt-1.5 w-40 rounded-xl bg-[#1A1D24] border border-white/[0.1] shadow-2xl p-1 z-40"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setIsOpen(false);
+              downloadMarkdownFile(
+                `${exportBaseName}.md`,
+                `# ${exportTitle}\n\n---\n\n` + buildFullChatMarkdown(messages)
+              );
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-cyan-300" />
+            <span>Markdown (.md)</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setIsOpen(false);
+              exportAsDocx(
+                exportTitle,
+                buildFullChatMarkdown(messages),
+                `${exportBaseName}.doc`,
+                lang
+              );
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5 text-sky-300" />
+            <span>Word (.doc)</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setIsOpen(false);
+              exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang, {
+                messages,
+                variant,
+                modeLabel,
+              });
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5 text-indigo-300" />
+            <span>PDF (.pdf)</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -268,7 +264,7 @@ function WorkspaceApp() {
     document.documentElement.dir = t.dir;
   }, [lang, t.dir]);
 
-  // Responsive panel layout state
+  // Responsive panel layout & resizable dimensions
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isMobileStudioOpen, setIsMobileStudioOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'studio' | 'reader'>('studio');
@@ -281,22 +277,141 @@ function WorkspaceApp() {
   );
   const [showReader, setShowReader] = useState<boolean>(true);
 
-  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
+    readStoredNumber('fm_sidebar_width', DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
+  );
+  const [studioWidth, setStudioWidth] = useState<number>(() =>
+    readStoredNumber('fm_studio_width', DEFAULT_STUDIO_WIDTH, MIN_STUDIO_WIDTH, MAX_STUDIO_WIDTH)
+  );
+  const [readerRatio, setReaderRatio] = useState<number>(() =>
+    readStoredNumber('fm_reader_ratio', DEFAULT_READER_RATIO, MIN_READER_RATIO, MAX_READER_RATIO)
+  );
+
+  const [activeResize, setActiveResize] = useState<ResizeTarget>(null);
+  const mainSplitRef = useRef<HTMLElement>(null);
+  const resizeStateRef = useRef<{
+    target: Exclude<ResizeTarget, null>;
+    startX: number;
+    startValue: number;
+    containerWidth: number;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fm_sidebar_width', String(Math.round(sidebarWidth)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fm_studio_width', String(Math.round(studioWidth)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [studioWidth]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fm_reader_ratio', readerRatio.toFixed(3));
+    } catch {
+      // ignore storage errors
+    }
+  }, [readerRatio]);
+
+  const startResize = useCallback(
+    (target: Exclude<ResizeTarget, null>, e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startValue =
+        target === 'sidebar'
+          ? sidebarWidth
+          : target === 'studio'
+            ? studioWidth
+            : readerRatio;
+      const containerWidth = mainSplitRef.current?.getBoundingClientRect().width || 1000;
+
+      resizeStateRef.current = {
+        target,
+        startX: e.clientX,
+        startValue,
+        containerWidth,
+      };
+      setActiveResize(target);
+      document.body.classList.add('fm-resizing');
+    },
+    [sidebarWidth, studioWidth, readerRatio]
+  );
+
+  useEffect(() => {
+    if (!activeResize) return;
+    const dirSign = t.dir === 'rtl' ? -1 : 1;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const state = resizeStateRef.current;
+      if (!state) return;
+      const deltaX = (e.clientX - state.startX) * dirSign;
+
+      if (state.target === 'sidebar') {
+        setSidebarWidth(clamp(state.startValue + deltaX, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH));
+      } else if (state.target === 'studio') {
+        setStudioWidth(clamp(state.startValue - deltaX, MIN_STUDIO_WIDTH, MAX_STUDIO_WIDTH));
+      } else if (state.target === 'reader') {
+        const nextRatio = state.startValue + deltaX / Math.max(320, state.containerWidth);
+        setReaderRatio(clamp(nextRatio, MIN_READER_RATIO, MAX_READER_RATIO));
+      }
+    };
+
+    const handlePointerUp = () => {
+      resizeStateRef.current = null;
+      setActiveResize(null);
+      document.body.classList.remove('fm-resizing');
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+      document.body.classList.remove('fm-resizing');
+    };
+  }, [activeResize, t.dir]);
+
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
-        setIsExportMenuOpen(false);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
         setIsUserMenuOpen(false);
       }
     };
+    const handleGlobalKeys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsUserMenuOpen(false);
+        setIsMobileSidebarOpen(false);
+        setIsMobileStudioOpen(false);
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b' && !event.shiftKey && !event.altKey) {
+        const target = event.target as HTMLElement | null;
+        const isEditable =
+          target?.tagName === 'INPUT' ||
+          target?.tagName === 'TEXTAREA' ||
+          target?.isContentEditable;
+        if (!isEditable && window.innerWidth >= 1024) {
+          event.preventDefault();
+          setIsSourcesOpen((prev) => !prev);
+        }
+      }
+    };
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleGlobalKeys);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleGlobalKeys);
+    };
   }, []);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -387,7 +502,7 @@ function WorkspaceApp() {
   }, [user?.id]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    chatEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth' });
   }, [messages]);
 
   useEffect(() => {
@@ -402,29 +517,43 @@ function WorkspaceApp() {
 
   useEffect(() => {
     if (!selectedDoc || !backgroundJob || backgroundJob.status !== 'indexing') return;
+    let cancelled = false;
+    let failures = 0;
+    const docId = selectedDoc.id;
 
     const timer = setInterval(async () => {
       try {
-        const res = await apiFetch(`/api/documents/${selectedDoc.id}/status`);
+        const res = await apiFetch(`/api/documents/${docId}/status`);
+        if (!res.ok) {
+          failures += 1;
+          if (failures >= 5) clearInterval(timer);
+          return;
+        }
+        failures = 0;
         const job: JobStatus = await res.json();
+        if (cancelled) return;
         setBackgroundJob(job);
 
         if (job.status === 'ready') {
           clearInterval(timer);
-          const docRes = await apiFetch(`/api/documents/${selectedDoc.id}`);
-          if (docRes.ok) {
+          const docRes = await apiFetch(`/api/documents/${docId}`);
+          if (docRes.ok && !cancelled) {
             const refreshed: DocumentItem = await docRes.json();
-            setSelectedDoc(refreshed);
+            setSelectedDoc((prev) => (prev?.id === docId ? refreshed : prev));
           }
         } else if (job.status === 'error' || job.status === 'cancelled') {
           clearInterval(timer);
         }
       } catch {
-        clearInterval(timer);
+        failures += 1;
+        if (failures >= 5) clearInterval(timer);
       }
-    }, 1500);
+    }, 2000);
 
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [selectedDoc?.id, backgroundJob?.status]);
 
   const fetchFolders = async () => {
@@ -489,13 +618,15 @@ function WorkspaceApp() {
     }
   };
 
-  const fetchDocuments = async () => {
+  const isUuid = (val: string) => /^[0-9a-f-]{36}$/i.test(val);
+
+  const fetchDocuments = async (autoSelect = true) => {
     try {
       const res = await apiFetch('/api/documents');
       if (!res.ok) return;
       const data: DocumentItem[] = await res.json();
       setDocuments(data);
-      if (data.length > 0 && !selectedDoc && !standaloneGeneralMode) {
+      if (autoSelect && data.length > 0 && !selectedDoc && !standaloneGeneralMode) {
         selectDocument(data[0].id);
       }
     } catch (err) {
@@ -673,7 +804,17 @@ function WorkspaceApp() {
     }
   };
 
+  const handleStopStreaming = () => {
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
+      setIsStreaming(false);
+    }
+  };
+
   const selectDocument = async (docId: string) => {
+    handleStopStreaming();
+    setMessages([]);
     try {
       const res = await apiFetch(`/api/documents/${docId}`);
       if (!res.ok) return;
@@ -707,13 +848,14 @@ function WorkspaceApp() {
   };
 
   const openStandaloneGeneralAI = async () => {
+    handleStopStreaming();
+    setMessages([]);
     setSelectedDoc(null);
     setStandaloneGeneralMode(true);
     setIsMobileSidebarOpen(false);
     setIsMobileStudioOpen(false);
     setSearchScope('general');
     setActiveTab('chat');
-    setMessages([]);
     await loadSessionsForContext(null);
   };
 
@@ -742,6 +884,8 @@ function WorkspaceApp() {
       return;
     }
 
+    handleStopStreaming();
+    setMessages([]);
     try {
       const res = await apiFetch(`/api/documents/${docId}`);
       if (!res.ok) return;
@@ -779,6 +923,7 @@ function WorkspaceApp() {
     } catch (err) {
       console.error('Clear chat error:', err);
     }
+    await refreshSessionsListOnly(selectedDoc ? selectedDoc.id : null);
   };
 
   const handleRegenerateSummary = async () => {
@@ -816,8 +961,8 @@ function WorkspaceApp() {
         }),
       });
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || 'Failed to generate study kit');
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.detail || `HTTP ${res.status}`);
       }
       const data = await res.json();
       setQuizQuestions(data.quiz || []);
@@ -847,8 +992,8 @@ function WorkspaceApp() {
         }),
       });
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || 'Failed to generate mind map');
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.detail || `HTTP ${res.status}`);
       }
       const data: { mindmap: SavedMindMap } = await res.json();
       setMindMapTree(data.mindmap.tree);
@@ -876,8 +1021,8 @@ function WorkspaceApp() {
         }),
       });
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || 'Failed to run comparison');
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.detail || `HTTP ${res.status}`);
       }
       const data: { comparison: ComparisonResult } = await res.json();
       setComparisonResult(data.comparison);
@@ -904,8 +1049,8 @@ function WorkspaceApp() {
         }),
       });
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || 'Failed to generate research report');
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.detail || `HTTP ${res.status}`);
       }
       const data: { report: ResearchReport } = await res.json();
       setResearchReport(data.report);
@@ -971,16 +1116,17 @@ function WorkspaceApp() {
       });
 
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || 'Upload failed');
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.detail || `HTTP ${res.status}`);
       }
 
       const newDoc: DocumentItem = await res.json();
-      if (selectedFolderId !== 'all') {
+      if (isUuid(selectedFolderId)) {
         await handleAssignDocumentFolder(newDoc.id, selectedFolderId);
         newDoc.folder_id = selectedFolderId;
       }
-      await fetchDocuments();
+      handleStopStreaming();
+      await fetchDocuments(false);
       setStandaloneGeneralMode(false);
       setIsMobileSidebarOpen(false);
       setSelectedDoc(newDoc);
@@ -995,6 +1141,7 @@ function WorkspaceApp() {
       setResearchReport(null);
       setActiveTab('chat');
       setMobilePane('studio');
+      setMessages([]);
       await Promise.all([loadSessionsForContext(newDoc.id), loadNotesForDoc(newDoc.id)]);
     } catch (err: unknown) {
       if (!(err instanceof Error && err.name === 'AbortError')) {
@@ -1021,16 +1168,17 @@ function WorkspaceApp() {
       });
 
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || 'Failed to index URL');
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.detail || `HTTP ${res.status}`);
       }
 
       const newDoc: DocumentItem = await res.json();
-      if (selectedFolderId !== 'all') {
+      if (isUuid(selectedFolderId)) {
         await handleAssignDocumentFolder(newDoc.id, selectedFolderId);
         newDoc.folder_id = selectedFolderId;
       }
-      await fetchDocuments();
+      handleStopStreaming();
+      await fetchDocuments(false);
       setStandaloneGeneralMode(false);
       setIsMobileSidebarOpen(false);
       setSelectedDoc(newDoc);
@@ -1045,6 +1193,7 @@ function WorkspaceApp() {
       setResearchReport(null);
       setActiveTab('chat');
       setMobilePane('studio');
+      setMessages([]);
       await Promise.all([loadSessionsForContext(newDoc.id), loadNotesForDoc(newDoc.id)]);
       return true;
     } catch (err: unknown) {
@@ -1070,6 +1219,7 @@ function WorkspaceApp() {
         await apiFetch(`/api/documents/${docIdToCancel}/cancel`, { method: 'POST' });
         const updated = documents.filter((d) => d.id !== docIdToCancel);
         setDocuments(updated);
+        await fetchFolders();
         if (updated.length > 0) {
           selectDocument(updated[0].id);
         } else {
@@ -1112,14 +1262,6 @@ function WorkspaceApp() {
     navigator.clipboard.writeText(text);
     setCopiedIndex(idx);
     setTimeout(() => setCopiedIndex(null), 2000);
-  };
-
-  const handleStopStreaming = () => {
-    if (chatAbortRef.current) {
-      chatAbortRef.current.abort();
-      chatAbortRef.current = null;
-      setIsStreaming(false);
-    }
   };
 
   const updateLastMessage = (updater: (msg: ChatMessage) => ChatMessage) => {
@@ -1170,40 +1312,52 @@ function WorkspaceApp() {
         }),
       });
 
+      if (!response.ok) {
+        const errData = await response.json().catch(() => null);
+        throw new Error(errData?.detail || `HTTP ${response.status}`);
+      }
       if (!response.body) throw new Error('No stream response from server.');
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
 
+      const processLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) return;
+        const dataStr = line.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') return;
+        let payload: any;
+        try {
+          payload = JSON.parse(dataStr);
+        } catch {
+          return;
+        }
+        if (payload.type === 'sources') {
+          updateLastMessage((m) => ({ ...m, sources: payload.sources }));
+        } else if (payload.type === 'meta') {
+          updateLastMessage((m) => ({ ...m, modelUsed: payload.model }));
+        } else if (payload.type === 'token') {
+          updateLastMessage((m) => ({ ...m, text: m.text + payload.text }));
+        } else if (payload.type === 'followups') {
+          updateLastMessage((m) => ({ ...m, followups: payload.questions }));
+        } else if (payload.type === 'done') {
+          const totalSec = ((Date.now() - requestStart) / 1000).toFixed(1);
+          updateLastMessage((m) => ({ ...m, responseTime: `${totalSec}s` }));
+        } else if (payload.type === 'error') {
+          updateLastMessage((m) => ({ ...m, text: payload.message, isError: true }));
+        }
+      };
+
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const payload = JSON.parse(line.slice(6));
-
-          if (payload.type === 'sources') {
-            updateLastMessage((m) => ({ ...m, sources: payload.sources }));
-          } else if (payload.type === 'meta') {
-            updateLastMessage((m) => ({ ...m, modelUsed: payload.model }));
-          } else if (payload.type === 'token') {
-            updateLastMessage((m) => ({ ...m, text: m.text + payload.text }));
-          } else if (payload.type === 'followups') {
-            updateLastMessage((m) => ({ ...m, followups: payload.questions }));
-          } else if (payload.type === 'done') {
-            const totalSec = ((Date.now() - requestStart) / 1000).toFixed(1);
-            updateLastMessage((m) => ({ ...m, responseTime: `${totalSec}s` }));
-          } else if (payload.type === 'error') {
-            updateLastMessage((m) => ({ ...m, text: payload.message, isError: true }));
-          }
-        }
+        for (const line of lines) processLine(line);
       }
+      if (buffer.trim()) processLine(buffer);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') {
         updateLastMessage((m) => ({ ...m, text: m.text || 'Stopped.' }));
@@ -1257,6 +1411,7 @@ function WorkspaceApp() {
   const exportBaseName = selectedDoc
     ? `${selectedDoc.title.replace(/\.pdf$/i, '')}-chat`
     : 'FolioMind-Chat';
+  const exportModeLabel = standaloneGeneralMode ? t.scopeGeneral : t.tabChat;
 
   const studioTools: {
     key: ActiveTab;
@@ -1325,6 +1480,7 @@ function WorkspaceApp() {
 
   const activeToolMeta = studioTools.find((tool) => tool.key === activeTab) || studioTools[0];
   const ActiveToolIcon = activeToolMeta.icon;
+  const showDesktopStudio = Boolean(selectedDoc) && isStudioOpen;
 
   const sidebarProps = {
     t,
@@ -1351,157 +1507,80 @@ function WorkspaceApp() {
     onSelectDocument: selectDocument,
     onDeleteDocument: handleDeleteDocument,
     onCollapseDesktop: () => setIsSourcesOpen(false),
+    generalAiIcon: <GeneralAiGlyph className="w-4 h-4 shrink-0" />,
   };
 
-  const renderStudioBody = (isDrawer = false) => (
-    <div className="flex flex-col h-full min-h-0">
-      <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between shrink-0">
-        <span className="text-[13px] font-semibold tracking-tight text-[#ECEEF2]">Studio</span>
-        <button
-          type="button"
-          onClick={() => (isDrawer ? setIsMobileStudioOpen(false) : setIsStudioOpen(false))}
-          className="p-1.5 rounded-lg text-[#7E8594] hover:text-[#ECEEF2] hover:bg-white/[0.06] transition cursor-pointer"
-          aria-label="Collapse Studio"
-        >
-          {isDrawer ? <X className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
-        </button>
-      </div>
+  const renderStudioBody = (isDrawer = false) => {
+    if (!selectedDoc) return null;
 
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
-        {/* Status Banner */}
-        <div className="p-3 rounded-2xl bg-[#1A1D24] border border-white/[0.06] flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center shrink-0">
-            <Sparkles className="w-3.5 h-3.5 text-[#9AA8FF]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-medium text-[#ECEEF2] truncate" dir="auto">
-              {selectedDoc
-                ? selectedDoc.title
-                : standaloneGeneralMode
-                  ? t.scopeGeneral
-                  : t.subtitle}
-            </p>
-            <p className="text-[10px] text-[#7E8594]">
-              {selectedDoc
-                ? `${selectedDoc.total_pages} ${t.pages}`
-                : `${documents.length} ${t.libraryTitle}`}
-            </p>
-          </div>
+    return (
+      <div className="flex flex-col h-full min-h-0">
+        <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+          <span className="text-[13px] font-semibold tracking-tight text-[#ECEEF2]">Studio</span>
+          <button
+            type="button"
+            onClick={() => (isDrawer ? setIsMobileStudioOpen(false) : setIsStudioOpen(false))}
+            className="p-1.5 rounded-lg text-[#7E8594] hover:text-[#ECEEF2] hover:bg-white/[0.06] transition cursor-pointer"
+            aria-label="Collapse Studio"
+          >
+            {isDrawer ? <X className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
+          </button>
         </div>
 
-        {/* 2-Column Bento Tool Grid */}
-        <div className="grid grid-cols-2 gap-2">
-          {studioTools.map((tool) => {
-            const IconComp = tool.icon;
-            const isDisabled = !selectedDoc;
-            const isActive = Boolean(selectedDoc) && activeTab === tool.key;
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+          {/* Active Document Summary Card */}
+          <div className="p-3 rounded-2xl bg-[#1A1D24] border border-white/[0.06] flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center shrink-0">
+              <Sparkles className="w-3.5 h-3.5 text-[#9AA8FF]" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-medium text-[#ECEEF2] truncate" dir="auto">
+                {selectedDoc.title}
+              </p>
+              <p className="text-[10px] text-[#7E8594]">
+                {selectedDoc.total_pages} {t.pages}
+              </p>
+            </div>
+          </div>
 
-            return (
-              <button
-                key={tool.key}
-                type="button"
-                disabled={isDisabled}
-                onClick={() => selectStudioTool(tool.key)}
-                className={`group flex flex-col items-start gap-2.5 p-3 rounded-2xl border text-start transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                  isActive
-                    ? `${tool.activeRing} text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]`
-                    : 'bg-[#191C23] hover:bg-[#20242D] border-white/[0.055] hover:border-white/[0.12] text-[#D7DBE3]'
-                }`}
-              >
-                <div
-                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-105 ${tool.chipClass}`}
+          {/* 2-Column Bento Tool Grid */}
+          <div className="grid grid-cols-2 gap-2">
+            {studioTools.map((tool) => {
+              const IconComp = tool.icon;
+              const isActive = activeTab === tool.key;
+
+              return (
+                <button
+                  key={tool.key}
+                  type="button"
+                  onClick={() => selectStudioTool(tool.key)}
+                  className={`group flex flex-col items-start gap-2 p-2.5 rounded-2xl border text-start transition-all cursor-pointer ${
+                    isActive
+                      ? `${tool.activeRing} text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]`
+                      : 'bg-[#191C23] hover:bg-[#20242D] border-white/[0.055] hover:border-white/[0.12] text-[#D7DBE3]'
+                  }`}
                 >
-                  <IconComp className="w-4 h-4" />
-                </div>
-                <span className="text-[11.5px] font-medium leading-tight truncate w-full">
-                  {tool.label}
-                </span>
-              </button>
-            );
-          })}
+                  <div
+                    className={`w-7 h-7 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-105 ${tool.chipClass}`}
+                  >
+                    <IconComp className="w-3.5 h-3.5" />
+                  </div>
+                  <span className="text-[11.5px] font-medium leading-tight truncate w-full">
+                    {tool.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-
-        {/* Standalone General AI Shortcut */}
-        <button
-          type="button"
-          onClick={openStandaloneGeneralAI}
-          className={`w-full flex items-center gap-2.5 p-3 rounded-2xl border text-start transition cursor-pointer ${
-            standaloneGeneralMode
-              ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
-              : 'bg-[#191C23] hover:bg-[#20242D] border-white/[0.055] hover:border-emerald-400/25 text-[#D7DBE3]'
-          }`}
-        >
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/20 flex items-center justify-center shrink-0">
-            <GeneralAiGlyph className="w-4 h-4" />
-          </div>
-          <span className="text-xs font-medium truncate">{t.scopeGeneral}</span>
-        </button>
-
-        {/* Export Quick Dock when chat has messages */}
-        {(selectedDoc || standaloneGeneralMode) &&
-          activeTab === 'chat' &&
-          messages.length > 0 &&
-          !isStreaming && (
-            <div className="pt-3 border-t border-white/[0.06] space-y-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666D7A] px-1">
-                Export
-              </span>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadMarkdownFile(
-                      `${exportBaseName}.md`,
-                      `# ${exportTitle}\n\n---\n\n` + buildFullChatMarkdown(messages)
-                    )
-                  }
-                  className="flex flex-col items-center gap-1 py-2 rounded-xl bg-[#191C23] hover:bg-[#232732] border border-white/[0.06] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>.md</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportAsDocx(
-                      exportTitle,
-                      buildFullChatMarkdown(messages),
-                      `${exportBaseName}.docx`,
-                      lang
-                    )
-                  }
-                  className="flex flex-col items-center gap-1 py-2 rounded-xl bg-[#191C23] hover:bg-[#232732] border border-white/[0.06] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
-                >
-                  <FileText className="w-3.5 h-3.5 text-sky-300" />
-                  <span>Word</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang, {
-  messages,
-  variant: standaloneGeneralMode ? 'general' : 'assistant',
-  modeLabel: standaloneGeneralMode ? 'IA Générale' : 'Assistant Documentaire',
-})}
-                  className="flex flex-col items-center gap-1 py-2 rounded-xl bg-[#191C23] hover:bg-[#232732] border border-white/[0.06] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
-                >
-                  <FileText className="w-3.5 h-3.5 text-indigo-300" />
-                  <span>PDF</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-        {!selectedDoc && !standaloneGeneralMode && (
-          <div className="pt-4 text-center px-3">
-            <div className="w-10 h-10 mx-auto rounded-2xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-center mb-2.5">
-              <Sparkles className="w-4 h-4 text-[#666D7A]" />
-            </div>
-            <p className="text-[11px] leading-relaxed text-[#6E7585]">{t.emptyLibrary}</p>
-          </div>
-        )}
       </div>
-    </div>
-  );
+    );
+  };
+
+  const mainFlexStyle = {
+    '--fm-reader-flex': String(readerRatio),
+    '--fm-workspace-flex': String(Number((1 - readerRatio).toFixed(3))),
+  } as React.CSSProperties;
 
   return (
     <div
@@ -1536,6 +1615,7 @@ function WorkspaceApp() {
               onClick={() => setIsSourcesOpen(true)}
               className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[#8A91A0] hover:text-[#ECEEF2] hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08] transition cursor-pointer shrink-0"
               aria-label="Expand Sources"
+              title="Ctrl+B"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
@@ -1624,20 +1704,20 @@ function WorkspaceApp() {
               >
                 <Sparkles className="w-3.5 h-3.5" />
               </button>
-            </>
-          )}
 
-          {/* Desktop Studio Toggle */}
-          {!isStudioOpen && (
-            <button
-              type="button"
-              onClick={() => setIsStudioOpen(true)}
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-[#B8BEC9] hover:text-[#ECEEF2] transition cursor-pointer"
-              aria-label="Expand Studio"
-            >
-              <PanelRightOpen className="w-3.5 h-3.5" />
-              <span>Studio</span>
-            </button>
+              {/* Desktop Studio Toggle (shown only when a document is active) */}
+              {!isStudioOpen && (
+                <button
+                  type="button"
+                  onClick={() => setIsStudioOpen(true)}
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-[#B8BEC9] hover:text-[#ECEEF2] transition cursor-pointer"
+                  aria-label="Expand Studio"
+                >
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                  <span>Studio</span>
+                </button>
+              )}
+            </>
           )}
 
           {/* Compact Language Switcher */}
@@ -1706,6 +1786,7 @@ function WorkspaceApp() {
                   type="button"
                   onClick={() => {
                     setIsUserMenuOpen(false);
+                    handleStopStreaming();
                     logout();
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/12 transition cursor-pointer"
@@ -1734,14 +1815,14 @@ function WorkspaceApp() {
         </div>
       )}
 
-      {/* Mobile Studio Drawer */}
-      {isMobileStudioOpen && (
+      {/* Mobile Studio Drawer (document mode only) */}
+      {selectedDoc && isMobileStudioOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex justify-end">
           <div
             className="fixed inset-0 bg-black/70 backdrop-blur-sm"
             onClick={() => setIsMobileStudioOpen(false)}
           />
-          <div className="relative z-10 flex h-full w-[86vw] max-w-[310px] p-2">
+          <div className="relative z-10 flex h-full w-[86vw] max-w-[300px] p-2">
             <div className="w-full h-full fm-island rounded-[22px] overflow-hidden">
               {renderStudioBody(true)}
             </div>
@@ -1749,23 +1830,45 @@ function WorkspaceApp() {
         </div>
       )}
 
-      {/* Main 3-Island Floating Layout */}
-      <div className="relative z-10 flex-1 min-h-0 flex gap-3 px-2.5 sm:px-3.5 pb-3 pt-0.5 overflow-hidden">
+      {/* Main Resizable Multi-Island Layout */}
+      <div className="relative z-10 flex-1 min-h-0 flex px-2.5 sm:px-3.5 pb-3 pt-0.5 overflow-hidden">
         {/* Left Island: Sources Library */}
         {isSourcesOpen && (
-          <div className="hidden lg:flex w-[256px] xl:w-[272px] shrink-0 fm-island rounded-[22px] overflow-hidden">
-            <Sidebar {...sidebarProps} />
-          </div>
+          <>
+            <div
+              className="hidden lg:flex shrink-0 fm-island rounded-[22px] overflow-hidden"
+              style={{ width: `${sidebarWidth}px` }}
+            >
+              <Sidebar {...sidebarProps} />
+            </div>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize library panel"
+              data-active={activeResize === 'sidebar'}
+              onPointerDown={(e) => startResize('sidebar', e)}
+              onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
+              className="fm-splitter hidden lg:flex w-3 shrink-0 items-center justify-center cursor-col-resize"
+            >
+              <div className="fm-splitter-pill" />
+            </div>
+          </>
         )}
 
         {/* Center Workspace */}
         {selectedDoc ? (
-          <main className="flex-1 min-w-0 min-h-0 flex gap-3 overflow-hidden">
+          <main
+            ref={mainSplitRef}
+            style={mainFlexStyle}
+            className="flex-1 min-w-0 min-h-0 flex overflow-hidden"
+          >
             {/* Document Reader Pane */}
             <div
               className={`${
                 mobilePane === 'reader' ? 'flex' : 'hidden'
-              } ${showReader ? 'lg:flex' : 'lg:hidden'} flex-1 min-w-0 min-h-0 fm-island rounded-[22px] overflow-hidden [&>*]:w-full [&>*]:flex-1`}
+              } ${showReader ? 'lg:flex fm-reader-pane' : 'lg:hidden'} ${
+                activeResize ? 'pointer-events-none select-none' : ''
+              } flex-1 min-w-0 min-h-0 fm-island rounded-[22px] overflow-hidden [&>*]:w-full [&>*]:flex-1`}
             >
               {selectedDoc.source_type === 'url' ? (
                 <ArticleViewerPane
@@ -1788,15 +1891,30 @@ function WorkspaceApp() {
                   dir={t.dir}
                   pageLabel={t.pageLabel}
                   onJumpToPage={jumpToPage}
+                  labels={t.pdfViewer}
                 />
               )}
             </div>
+
+            {showReader && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize reader and workspace"
+                data-active={activeResize === 'reader'}
+                onPointerDown={(e) => startResize('reader', e)}
+                onDoubleClick={() => setReaderRatio(DEFAULT_READER_RATIO)}
+                className="fm-splitter hidden lg:flex w-3 shrink-0 items-center justify-center cursor-col-resize"
+              >
+                <div className="fm-splitter-pill" />
+              </div>
+            )}
 
             {/* Active Chat or Studio Tool Pane */}
             <section
               className={`relative ${
                 mobilePane === 'studio' ? 'flex' : 'hidden'
-              } lg:flex flex-1 min-w-0 min-h-0 fm-island rounded-[22px] flex-col overflow-hidden`}
+              } lg:flex fm-workspace-pane flex-1 min-w-0 min-h-0 fm-island rounded-[22px] flex-col overflow-hidden`}
             >
               {activeTab === 'chat' && <AmbientStarfield variant="assistant" />}
 
@@ -1826,63 +1944,14 @@ function WorkspaceApp() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   {activeTab === 'chat' && messages.length > 0 && !isStreaming && (
                     <>
-                      <div className="relative" ref={exportMenuRef}>
-                        <button
-                          type="button"
-                          onClick={() => setIsExportMenuOpen((prev) => !prev)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] font-medium text-[#D7DBE3] hover:text-white transition cursor-pointer"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>Export</span>
-                          <ChevronDown className="w-3 h-3 opacity-70" />
-                        </button>
-                        {isExportMenuOpen && (
-                          <div className="animate-popover absolute end-0 mt-1.5 w-36 rounded-xl bg-[#1A1D24] border border-white/[0.1] shadow-2xl p-1 z-40">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsExportMenuOpen(false);
-                                downloadMarkdownFile(
-                                  `${exportBaseName}.md`,
-                                  `# ${exportTitle}\n\n---\n\n` + buildFullChatMarkdown(messages)
-                                );
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
-                            >
-                              <Download className="w-3.5 h-3.5 text-cyan-300" />
-                              <span>Markdown (.md)</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsExportMenuOpen(false);
-                                exportAsDocx(
-                                  exportTitle,
-                                  buildFullChatMarkdown(messages),
-                                  `${exportBaseName}.docx`,
-                                  lang
-                                );
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
-                            >
-                              <FileText className="w-3.5 h-3.5 text-sky-300" />
-                              <span>Word (.docx)</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang, {
-  messages,
-  variant: standaloneGeneralMode ? 'general' : 'assistant',
-  modeLabel: standaloneGeneralMode ? 'IA Générale' : 'Assistant Documentaire',
-})}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
-                            >
-                              <FileText className="w-3.5 h-3.5 text-indigo-300" />
-                              <span>PDF (.pdf)</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                      <ExportDropdown
+                        messages={messages}
+                        exportTitle={exportTitle}
+                        exportBaseName={exportBaseName}
+                        lang={lang}
+                        variant="assistant"
+                        modeLabel={exportModeLabel}
+                      />
 
                       <button
                         type="button"
@@ -2061,76 +2130,26 @@ function WorkspaceApp() {
                   <div className="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center shrink-0">
                     <GeneralAiGlyph className="w-4 h-4" />
                   </div>
-                  <div className="min-w-0">
-                    <h2 className="text-[13px] font-semibold text-[#ECEEF2] truncate">
-                      {t.scopeGeneral}
-                    </h2>
-                  </div>
+                  <h2 className="text-[13px] font-semibold text-[#ECEEF2] truncate">
+                    {t.scopeGeneral}
+                  </h2>
                 </div>
 
                 {messages.length > 0 && !isStreaming && (
                   <div className="flex items-center gap-1.5">
-                    <div className="relative" ref={exportMenuRef}>
-                      <button
-                        type="button"
-                        onClick={() => setIsExportMenuOpen((prev) => !prev)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] font-medium text-[#D7DBE3] hover:text-white transition cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>Export</span>
-                        <ChevronDown className="w-3 h-3 opacity-70" />
-                      </button>
-                      {isExportMenuOpen && (
-                        <div className="animate-popover absolute end-0 mt-1.5 w-36 rounded-xl bg-[#1A1D24] border border-white/[0.1] shadow-2xl p-1 z-40">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsExportMenuOpen(false);
-                              downloadMarkdownFile(
-                                `${exportBaseName}.md`,
-                                `# ${exportTitle}\n\n---\n\n` + buildFullChatMarkdown(messages)
-                              );
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5 text-cyan-300" />
-                            <span>Markdown (.md)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsExportMenuOpen(false);
-                              exportAsDocx(
-                                exportTitle,
-                                buildFullChatMarkdown(messages),
-                                `${exportBaseName}.docx`,
-                                lang
-                              );
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-sky-300" />
-                            <span>Word (.docx)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang, {
-  messages,
-  variant: standaloneGeneralMode ? 'general' : 'assistant',
-  modeLabel: standaloneGeneralMode ? 'IA Générale' : 'Assistant Documentaire',
-})}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-indigo-300" />
-                            <span>PDF (.pdf)</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    <ExportDropdown
+                      messages={messages}
+                      exportTitle={exportTitle}
+                      exportBaseName={exportBaseName}
+                      lang={lang}
+                      variant="general"
+                      modeLabel={exportModeLabel}
+                    />
                     <button
                       type="button"
                       onClick={handleClearChat}
                       className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-[#8A91A0] hover:text-white transition cursor-pointer"
+                      title={t.clearChatBtn}
                       aria-label={t.clearChatBtn}
                     >
                       <Eraser className="w-3.5 h-3.5" />
@@ -2185,11 +2204,27 @@ function WorkspaceApp() {
           </main>
         )}
 
-        {/* Right Island: Studio Bento Panel */}
-        {isStudioOpen && (
-          <aside className="hidden lg:flex w-[248px] xl:w-[276px] shrink-0 fm-island rounded-[22px] overflow-hidden flex-col">
-            {renderStudioBody(false)}
-          </aside>
+        {/* Right Island: Studio Bento Panel (document mode only) */}
+        {showDesktopStudio && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize studio panel"
+              data-active={activeResize === 'studio'}
+              onPointerDown={(e) => startResize('studio', e)}
+              onDoubleClick={() => setStudioWidth(DEFAULT_STUDIO_WIDTH)}
+              className="fm-splitter hidden lg:flex w-3 shrink-0 items-center justify-center cursor-col-resize"
+            >
+              <div className="fm-splitter-pill" />
+            </div>
+            <aside
+              className="hidden lg:flex shrink-0 fm-island rounded-[22px] overflow-hidden flex-col"
+              style={{ width: `${studioWidth}px` }}
+            >
+              {renderStudioBody(false)}
+            </aside>
+          </>
         )}
       </div>
     </div>

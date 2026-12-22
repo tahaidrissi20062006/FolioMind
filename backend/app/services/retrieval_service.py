@@ -27,10 +27,54 @@ ARABIC_ORDINALS = {
     "الخمسون": 50, "الخمسين": 50,
 }
 
+_SORTED_ORDINALS = sorted(ARABIC_ORDINALS.items(), key=lambda kv: len(kv[0]), reverse=True)
+
 
 def _normalize_digits(text: str) -> str:
     trans = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
     return text.translate(trans)
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _diversify_chunks(
+    rows: list[dict],
+    limit: int,
+    max_per_page: int = 2,
+) -> list[dict]:
+    """Limit chunks per (document_id, page_number) so context covers more unique pages."""
+    if not rows:
+        return []
+    seen_ids: set = set()
+    page_counts: dict[tuple[str, int], int] = {}
+    selected: list[dict] = []
+    overflow: list[dict] = []
+
+    for row in rows:
+        row_id = row.get("id")
+        if row_id is not None:
+            if row_id in seen_ids:
+                continue
+            seen_ids.add(row_id)
+
+        key = (str(row.get("document_id", "")), int(row.get("page_number", 0)))
+        count = page_counts.get(key, 0)
+        if count < max_per_page:
+            page_counts[key] = count + 1
+            selected.append(row)
+        else:
+            overflow.append(row)
+
+        if len(selected) >= limit:
+            return selected
+
+    for row in overflow:
+        selected.append(row)
+        if len(selected) >= limit:
+            break
+    return selected
 
 
 def extract_requested_pages(question: str) -> list[int]:
@@ -55,12 +99,15 @@ def extract_requested_pages(question: str) -> list[int]:
         if p >= 1:
             pages.add(p)
 
+    # Match compound Arabic ordinals first and mask matched text so shorter substrings don't double-match
     if re.search(r"(?:الصفحة|صفحة)", norm):
-        for word, num in ARABIC_ORDINALS.items():
-            if word in norm:
+        masked = norm
+        for word, num in _SORTED_ORDINALS:
+            if word in masked:
                 pages.add(num)
+                masked = masked.replace(word, " ")
 
-    return sorted(pages)
+    return sorted(pages)[:10]
 
 
 def is_broad_document_query(question: str) -> bool:
@@ -83,38 +130,37 @@ def _ocr_single_page_on_demand(
         return []
 
     try:
-        doc = fitz.open(pdf_path)
-        if page_number < 1 or page_number > len(doc):
-            doc.close()
-            return []
+        extracted_text = ""
+        with fitz.open(pdf_path) as doc:
+            if page_number < 1 or page_number > len(doc):
+                return []
 
-        page = doc[page_number - 1]
-        extracted_text = page.get_text("text").strip()
+            page = doc[page_number - 1]
+            extracted_text = page.get_text("text").strip()
 
-        if not extracted_text:
-            pix = page.get_pixmap(dpi=150)
-            img_bytes = pix.tobytes("jpeg")
-            prompt = (
-                "Extract all readable text from this scanned book page accurately and verbatim. "
-                "Preserve natural reading order, headings, and paragraphs. "
-                "Do not add any commentary or markdown fences."
-            )
-            for model_name in get_candidate_models()[:2]:
-                try:
-                    res = client.models.generate_content(
-                        model=model_name,
-                        contents=[
-                            types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
-                            prompt,
-                        ],
-                        config=types.GenerateContentConfig(temperature=0.0),
-                    )
-                    if res.text and res.text.strip():
-                        extracted_text = res.text.strip()
-                        break
-                except Exception:
-                    continue
-        doc.close()
+            if not extracted_text:
+                pix = page.get_pixmap(dpi=150)
+                img_bytes = pix.tobytes("jpeg")
+                prompt = (
+                    "Extract all readable text from this scanned book page accurately and verbatim. "
+                    "Preserve natural reading order, headings, and paragraphs. "
+                    "Do not add any commentary or markdown fences."
+                )
+                for model_name in get_candidate_models()[:2]:
+                    try:
+                        res = client.models.generate_content(
+                            model=model_name,
+                            contents=[
+                                types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                                prompt,
+                            ],
+                            config=types.GenerateContentConfig(temperature=0.0),
+                        )
+                        if res.text and res.text.strip():
+                            extracted_text = res.text.strip()
+                            break
+                    except Exception:
+                        continue
 
         if not extracted_text:
             return []
@@ -164,7 +210,8 @@ def retrieve_hybrid_context(
 ) -> list[dict]:
     """Execute user-isolated single-document or cross-vault Hybrid RRF retrieval."""
     is_all = scope == "all" or not document_id
-    effective_limit = 8 if is_all else match_count
+    effective_limit = max(1, min(20, 8 if is_all else match_count))
+    sql_fetch_limit = effective_limit * 2
     requested_pages = [] if is_all else extract_requested_pages(question)
 
     with get_db_connection() as conn:
@@ -322,7 +369,7 @@ def retrieve_hybrid_context(
                             question,
                             candidate_limit,
                             user_id,
-                            effective_limit,
+                            sql_fetch_limit,
                         ),
                     )
                 else:
@@ -374,10 +421,10 @@ def retrieve_hybrid_context(
                             candidate_limit,
                             user_id,
                             document_id,
-                            effective_limit,
+                            sql_fetch_limit,
                         ),
                     )
-                results = cur.fetchall()
+                results = _diversify_chunks(cur.fetchall(), effective_limit, max_per_page=2)
             else:
                 if is_all:
                     cur.execute(
@@ -396,7 +443,7 @@ def retrieve_hybrid_context(
                         ORDER BY score DESC
                         LIMIT %s;
                         """,
-                        (question, user_id, question, effective_limit),
+                        (question, user_id, question, sql_fetch_limit),
                     )
                 else:
                     cur.execute(
@@ -415,9 +462,9 @@ def retrieve_hybrid_context(
                         ORDER BY score DESC
                         LIMIT %s;
                         """,
-                        (question, user_id, document_id, question, effective_limit),
+                        (question, user_id, document_id, question, sql_fetch_limit),
                     )
-                results = cur.fetchall()
+                results = _diversify_chunks(cur.fetchall(), effective_limit, max_per_page=2)
 
             if not results:
                 if is_all:
@@ -465,7 +512,7 @@ def retrieve_hybrid_context(
 
 def search_exact_phrases(
     user_id: str,
-    document_id: str,
+    document_id: str | None,
     query: str,
     scope: str = "single",
     limit: int = 40,
@@ -475,9 +522,9 @@ def search_exact_phrases(
     if not clean_query:
         return []
 
-    like_pattern = f"%{clean_query}%"
-    is_all = scope == "all"
-    sql_limit = limit * 2
+    like_pattern = f"%{_escape_like(clean_query)}%"
+    is_all = scope == "all" or not document_id
+    sql_limit = max(1, min(100, limit)) * 2
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
@@ -496,7 +543,7 @@ def search_exact_phrases(
                         )::INT AS match_count
                     FROM document_chunks c
                     JOIN documents d ON c.document_id = d.id
-                    WHERE d.user_id = %s::uuid AND c.content ILIKE %s
+                    WHERE d.user_id = %s::uuid AND c.content ILIKE %s ESCAPE '\\'
                     ORDER BY match_count DESC, d.created_at DESC, c.page_number ASC
                     LIMIT %s;
                     """,
@@ -519,7 +566,7 @@ def search_exact_phrases(
                     JOIN documents d ON c.document_id = d.id
                     WHERE d.user_id = %s::uuid
                       AND c.document_id = %s::uuid
-                      AND c.content ILIKE %s
+                      AND c.content ILIKE %s ESCAPE '\\'
                     ORDER BY c.page_number ASC, c.id ASC
                     LIMIT %s;
                     """,

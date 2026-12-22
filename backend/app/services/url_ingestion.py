@@ -1,10 +1,11 @@
 import ipaddress
+import logging
 import os
 import re
 import socket
 import threading
 import uuid
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 from app.core.config import settings
@@ -17,6 +18,8 @@ from app.services.ingestion import (
     sanitize_text,
     update_job_status,
 )
+
+logger = logging.getLogger(__name__)
 
 BROWSER_HEADERS = {
     "User-Agent": (
@@ -45,6 +48,16 @@ NOISE_TAGS = (
     "textarea",
 )
 
+_ALLOWED_PORTS = {None, 80, 443, 8080, 8443}
+_MAX_REDIRECTS = 5
+_MAX_HTML_BYTES = 5 * 1024 * 1024  # 5 MB cap for HTML/text articles
+_BLOCKED_HOSTNAMES = {
+    "localhost",
+    "0.0.0.0",
+    "metadata.google.internal",
+    "metadata.goog",
+}
+
 
 def ensure_document_source_columns() -> None:
     """Idempotently add source_type and source_url columns to existing databases."""
@@ -64,12 +77,26 @@ def ensure_document_source_columns() -> None:
                     """
                 )
             conn.commit()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to ensure document source columns: %s", exc)
+
+
+def _is_forbidden_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        if _is_forbidden_ip(ip_obj.ipv4_mapped):
+            return True
+    return (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_reserved
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+    )
 
 
 def validate_public_url(raw_url: str) -> str:
-    """Validate URL format and block private/loopback IP addresses (SSRF protection)."""
+    """Validate URL format and block private/loopback/metadata IP addresses (SSRF protection)."""
     url = raw_url.strip()
     if not url:
         raise ValueError("URL cannot be empty.")
@@ -79,9 +106,18 @@ def validate_public_url(raw_url: str) -> str:
     parsed = urlparse(url)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
         raise ValueError("Invalid URL. Please provide a valid http:// or https:// address.")
+    if parsed.username or parsed.password:
+        raise ValueError("URLs with embedded credentials are not permitted.")
+    if parsed.port not in _ALLOWED_PORTS:
+        raise ValueError("Unsupported URL port. Only standard HTTP/HTTPS ports are allowed.")
 
-    hostname = parsed.hostname.lower()
-    if hostname in ("localhost", "0.0.0.0") or hostname.endswith(".local"):
+    hostname = parsed.hostname.lower().rstrip(".")
+    if (
+        hostname in _BLOCKED_HOSTNAMES
+        or hostname.endswith(".local")
+        or hostname.endswith(".localhost")
+        or hostname.endswith(".internal")
+    ):
         raise ValueError("Local or internal network URLs are not permitted.")
 
     try:
@@ -89,24 +125,30 @@ def validate_public_url(raw_url: str) -> str:
     except socket.gaierror as exc:
         raise ValueError(f"Could not resolve domain '{hostname}'.") from exc
 
+    if not addr_infos:
+        raise ValueError(f"Could not resolve domain '{hostname}'.")
+
     for info in addr_infos:
         ip_str = info[4][0]
         try:
             ip_obj = ipaddress.ip_address(ip_str)
-            if (
-                ip_obj.is_private
-                or ip_obj.is_loopback
-                or ip_obj.is_link_local
-                or ip_obj.is_reserved
-                or ip_obj.is_multicast
-            ):
-                raise ValueError("Access to private or internal IP ranges is blocked.")
-        except ValueError as ve:
-            if "blocked" in str(ve):
-                raise
+        except ValueError:
             continue
+        if _is_forbidden_ip(ip_obj):
+            raise ValueError("Access to private or internal IP ranges is blocked.")
 
     return url
+
+
+def _safe_remote_pdf_filename(url: str) -> str:
+    raw_name = unquote(urlparse(url).path.split("/")[-1] or "")
+    base_name = os.path.basename(raw_name).strip()
+    base_name = re.sub(r"[\x00-\x1f\x7f\"'<>|:*?\\/]+", "_", base_name).strip("._ ")
+    if not base_name:
+        base_name = "Remote_Document.pdf"
+    if not base_name.lower().endswith(".pdf"):
+        base_name += ".pdf"
+    return base_name[:180]
 
 
 def _extract_article_from_html(html: str, fallback_url: str) -> tuple[str, list[str]]:
@@ -193,6 +235,63 @@ def _paginate_blocks(blocks: list[str], chars_per_page: int = 2400) -> list[tupl
     return pages
 
 
+def _fetch_url_safely(initial_url: str) -> tuple[str, str, str | None, bytes]:
+    """Fetch URL with per-hop SSRF validation and bounded streaming size checks."""
+    current_url = validate_public_url(initial_url)
+    max_pdf_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
+
+    with httpx.Client(
+        timeout=httpx.Timeout(connect=8.0, read=25.0, write=10.0, pool=8.0),
+        follow_redirects=False,
+        headers=BROWSER_HEADERS,
+    ) as client:
+        for _ in range(_MAX_REDIRECTS + 1):
+            with client.stream("GET", current_url) as response:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get("location")
+                    if not location:
+                        raise ValueError("Redirect response missing Location header.")
+                    next_url = urljoin(current_url, location)
+                    current_url = validate_public_url(next_url)
+                    continue
+
+                if response.status_code >= 400:
+                    raise ValueError(f"Website returned HTTP {response.status_code}.")
+
+                content_type = response.headers.get("content-type", "").lower()
+                is_pdf = (
+                    "application/pdf" in content_type
+                    or current_url.lower().split("?")[0].endswith(".pdf")
+                )
+                is_text = (
+                    "text/html" in content_type
+                    or "text/plain" in content_type
+                    or "application/xhtml" in content_type
+                )
+
+                if not is_pdf and not is_text:
+                    raise ValueError(f"Unsupported content type: {content_type or 'unknown'}.")
+
+                max_bytes = max_pdf_bytes if is_pdf else _MAX_HTML_BYTES
+                content_length = response.headers.get("content-length")
+                if content_length and content_length.isdigit() and int(content_length) > max_bytes:
+                    raise ValueError(
+                        f"Remote file exceeds maximum allowed size ({max_bytes // (1024 * 1024)} MB)."
+                    )
+
+                chunks = bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    chunks.extend(chunk)
+                    if len(chunks) > max_bytes:
+                        raise ValueError(
+                            f"Remote file exceeds maximum allowed size ({max_bytes // (1024 * 1024)} MB)."
+                        )
+
+                return current_url, content_type, response.encoding, bytes(chunks)
+
+    raise ValueError("Too many redirects while fetching URL.")
+
+
 def ingest_url_fast(
     raw_url: str,
     user_id: str,
@@ -200,60 +299,53 @@ def ingest_url_fast(
 ) -> dict:
     """Fetch, sanitize, paginate, and index a web article or direct PDF URL."""
     ensure_document_source_columns()
-    clean_url = validate_public_url(raw_url)
 
     try:
-        with httpx.Client(
-            timeout=25.0,
-            follow_redirects=True,
-            headers=BROWSER_HEADERS,
-        ) as client:
-            response = client.get(clean_url)
-            response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        raise ValueError(f"Website returned HTTP {exc.response.status_code}.") from exc
-    except Exception as exc:
+        final_url, content_type, encoding, body_bytes = _fetch_url_safely(raw_url)
+    except ValueError:
+        raise
+    except httpx.RequestError as exc:
         raise ValueError(f"Failed to fetch URL: {str(exc)}") from exc
 
-    final_url = str(response.url)
-    validate_public_url(final_url)
+    is_pdf = (
+        "application/pdf" in content_type
+        or final_url.lower().split("?")[0].endswith(".pdf")
+    )
 
-    content_type = response.headers.get("content-type", "").lower()
-
-    # If the URL points directly to a PDF file, route seamlessly through PDF ingestion
-    if "application/pdf" in content_type or final_url.lower().split("?")[0].endswith(".pdf"):
-        max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
-        if len(response.content) > max_bytes:
-            raise ValueError(f"Remote PDF exceeds maximum size ({settings.MAX_UPLOAD_MB} MB).")
+    if is_pdf:
+        if b"%PDF-" not in body_bytes[:1024]:
+            raise ValueError("Remote URL did not return a valid PDF file.")
 
         os.makedirs("storage/temp", exist_ok=True)
         temp_path = os.path.join("storage/temp", f"{uuid.uuid4()}.pdf")
-        with open(temp_path, "wb") as f:
-            f.write(response.content)
+        try:
+            with open(temp_path, "wb") as f:
+                f.write(body_bytes)
 
-        filename = unquote(urlparse(final_url).path.split("/")[-1]) or "Remote_Document.pdf"
-        if not filename.lower().endswith(".pdf"):
-            filename += ".pdf"
+            filename = _safe_remote_pdf_filename(final_url)
+            result = ingest_pdf_fast(temp_path, filename, user_id, language)
+        except Exception:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+            raise
 
-        result = ingest_pdf_fast(temp_path, filename, user_id, language)
         try:
             with get_db_connection() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
-                        "UPDATE documents SET source_url = %s WHERE id = %s::uuid;",
-                        (final_url, result["id"]),
+                        "UPDATE documents SET source_url = %s WHERE id = %s::uuid AND user_id = %s::uuid;",
+                        (final_url, result["id"], user_id),
                     )
                 conn.commit()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to save source_url for remote PDF %s: %s", result["id"], exc)
+
         result["source_type"] = "pdf"
         result["source_url"] = final_url
         return result
 
-    if "text/html" not in content_type and "text/plain" not in content_type and "application/xhtml" not in content_type:
-        raise ValueError(f"Unsupported content type: {content_type or 'unknown'}.")
-
-    title, blocks = _extract_article_from_html(response.text, final_url)
+    html_text = body_bytes.decode(encoding or "utf-8", errors="replace")
+    title, blocks = _extract_article_from_html(html_text, final_url)
     pages = _paginate_blocks(blocks)
 
     all_chunks: list[dict] = []

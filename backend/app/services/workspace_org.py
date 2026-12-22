@@ -1,5 +1,7 @@
+import logging
 from app.core.database import get_db_connection
 
+logger = logging.getLogger(__name__)
 ALLOWED_FOLDER_COLORS = {"violet", "cyan", "emerald", "amber", "rose", "indigo"}
 
 
@@ -60,7 +62,17 @@ def ensure_workspace_org_schema() -> None:
                 )
             conn.commit()
     except Exception:
-        pass
+        logger.exception("Failed to ensure workspace_org schema on database.")
+        raise
+
+
+def _verify_document_owner(cur, user_id: str, document_id: str) -> None:
+    cur.execute(
+        "SELECT id FROM documents WHERE id = %s::uuid AND user_id = %s::uuid;",
+        (document_id, user_id),
+    )
+    if not cur.fetchone():
+        raise LookupError("Document not found.")
 
 
 # ==================== FOLDERS ====================
@@ -131,7 +143,9 @@ def update_folder(user_id: str, folder_id: str, name: str | None = None, color: 
                 UPDATE folders
                 SET name = %s, color = %s
                 WHERE id = %s::uuid AND user_id = %s::uuid
-                RETURNING id, name, color, created_at;
+                RETURNING id, name, color, created_at,
+                          (SELECT COUNT(*)::int FROM documents d
+                           WHERE d.folder_id = folders.id AND d.user_id = folders.user_id) AS document_count;
                 """,
                 (new_name, new_color, folder_id, user_id),
             )
@@ -185,7 +199,7 @@ def _serialize_session(row: dict) -> dict:
         "id": str(row["id"]),
         "document_id": str(row["document_id"]) if row.get("document_id") else None,
         "title": row["title"],
-        "message_count": row.get("message_count", 0),
+        "message_count": int(row.get("message_count", 0) or 0),
         "created_at": row["created_at"].isoformat(),
         "updated_at": row["updated_at"].isoformat(),
     }
@@ -196,6 +210,7 @@ def list_or_init_sessions(user_id: str, document_id: str | None) -> list[dict]:
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             if document_id:
+                _verify_document_owner(cur, user_id, document_id)
                 cur.execute(
                     """
                     SELECT s.id, s.document_id, s.title, s.created_at, s.updated_at,
@@ -235,7 +250,6 @@ def list_or_init_sessions(user_id: str, document_id: str | None) -> list[dict]:
                 default_sess = cur.fetchone()
                 sess_id = default_sess["id"]
 
-                # Migrate any legacy messages without a session_id into this first session
                 if document_id:
                     cur.execute(
                         """
@@ -254,8 +268,9 @@ def list_or_init_sessions(user_id: str, document_id: str | None) -> list[dict]:
                         """,
                         (sess_id, user_id),
                     )
+                migrated_count = max(0, cur.rowcount or 0)
                 conn.commit()
-                default_sess["message_count"] = 0
+                default_sess["message_count"] = migrated_count
                 return [_serialize_session(default_sess)]
 
             return [_serialize_session(s) for s in sessions]
@@ -264,6 +279,9 @@ def list_or_init_sessions(user_id: str, document_id: str | None) -> list[dict]:
 def create_session(user_id: str, document_id: str | None, title: str | None = None) -> dict:
     with get_db_connection() as conn:
         with conn.cursor() as cur:
+            if document_id:
+                _verify_document_owner(cur, user_id, document_id)
+
             if not title or not title.strip():
                 if document_id:
                     cur.execute(
@@ -307,7 +325,8 @@ def rename_session(user_id: str, session_id: str, title: str) -> dict:
                 UPDATE chat_sessions
                 SET title = %s, updated_at = NOW()
                 WHERE id = %s::uuid AND user_id = %s::uuid
-                RETURNING id, document_id, title, created_at, updated_at;
+                RETURNING id, document_id, title, created_at, updated_at,
+                          (SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count;
                 """,
                 (clean_title, session_id, user_id),
             )
@@ -316,7 +335,6 @@ def rename_session(user_id: str, session_id: str, title: str) -> dict:
                 raise LookupError("Session not found.")
         conn.commit()
 
-    row["message_count"] = 0
     return _serialize_session(row)
 
 
