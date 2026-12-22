@@ -38,46 +38,46 @@ const BRANCH_STYLES: Record<
   }
 > = {
   violet: {
-    border: 'border-violet-500/40',
-    bg: 'bg-violet-500/10',
-    badge: 'bg-violet-500/20 text-violet-200 border-violet-400/40',
-    dot: 'bg-violet-400',
-    line: 'border-violet-500/35',
+    border: 'border-violet-400/25',
+    bg: 'bg-[#171A21]',
+    badge: 'bg-violet-500/12 text-violet-200 border-violet-400/25',
+    dot: 'bg-violet-300',
+    line: 'border-violet-400/25',
   },
   cyan: {
-    border: 'border-cyan-500/40',
-    bg: 'bg-cyan-500/10',
-    badge: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40',
-    dot: 'bg-cyan-400',
-    line: 'border-cyan-500/35',
+    border: 'border-cyan-400/25',
+    bg: 'bg-[#171A21]',
+    badge: 'bg-cyan-500/12 text-cyan-200 border-cyan-400/25',
+    dot: 'bg-cyan-300',
+    line: 'border-cyan-400/25',
   },
   emerald: {
-    border: 'border-emerald-500/40',
-    bg: 'bg-emerald-500/10',
-    badge: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40',
-    dot: 'bg-emerald-400',
-    line: 'border-emerald-500/35',
+    border: 'border-emerald-400/25',
+    bg: 'bg-[#171A21]',
+    badge: 'bg-emerald-500/12 text-emerald-200 border-emerald-400/25',
+    dot: 'bg-emerald-300',
+    line: 'border-emerald-400/25',
   },
   amber: {
-    border: 'border-amber-500/40',
-    bg: 'bg-amber-500/10',
-    badge: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
-    dot: 'bg-amber-400',
-    line: 'border-amber-500/35',
+    border: 'border-amber-400/25',
+    bg: 'bg-[#171A21]',
+    badge: 'bg-amber-500/12 text-amber-200 border-amber-400/25',
+    dot: 'bg-amber-300',
+    line: 'border-amber-400/25',
   },
   rose: {
-    border: 'border-rose-500/40',
-    bg: 'bg-rose-500/10',
-    badge: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
-    dot: 'bg-rose-400',
-    line: 'border-rose-500/35',
+    border: 'border-rose-400/25',
+    bg: 'bg-[#171A21]',
+    badge: 'bg-rose-500/12 text-rose-200 border-rose-400/25',
+    dot: 'bg-rose-300',
+    line: 'border-rose-400/25',
   },
   indigo: {
-    border: 'border-indigo-500/40',
-    bg: 'bg-indigo-500/10',
-    badge: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40',
-    dot: 'bg-indigo-400',
-    line: 'border-indigo-500/35',
+    border: 'border-indigo-400/25',
+    bg: 'bg-[#171A21]',
+    badge: 'bg-indigo-500/12 text-[#B8C2FF] border-indigo-400/25',
+    dot: 'bg-[#8C9BFF]',
+    line: 'border-indigo-400/25',
   },
 };
 
@@ -155,13 +155,13 @@ export function MindMapTab({
 
   const handleExportSvg = () => {
     if (!mindMapTree) return;
-    const width = 1100;
-    const rowHeight = 36;
+    const width = 1120;
+    const rowHeight = 38;
     let totalRows = 3;
     for (const b of mindMapTree.branches) {
       totalRows += 1 + b.children.length;
     }
-    const height = Math.max(420, totalRows * rowHeight + 80);
+    const height = Math.max(440, totalRows * rowHeight + 80);
 
     const escapeXml = (s: string) =>
       s
@@ -171,30 +171,30 @@ export function MindMapTab({
         .replace(/"/g, '&quot;');
 
     const colorHex: Record<string, string> = {
-      violet: '#8b5cf6',
-      cyan: '#06b6d4',
-      emerald: '#10b981',
-      amber: '#f59e0b',
-      rose: '#f43f5e',
-      indigo: '#6366f1',
+      violet: '#C4B5FD',
+      cyan: '#7DD3FC',
+      emerald: '#6EE7B7',
+      amber: '#FCD34D',
+      rose: '#FDA4AF',
+      indigo: '#8C9BFF',
     };
 
     const elements: string[] = [
-      `<rect width="100%" height="100%" fill="#0B0D15" rx="16"/>`,
-      `<rect x="40" y="36" width="320" height="58" rx="14" fill="#1e1b4b" stroke="#8b5cf6" stroke-width="2"/>`,
-      `<text x="200" y="70" fill="#ffffff" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">${escapeXml(
+      `<rect width="100%" height="100%" fill="#0B0C0F" rx="20"/>`,
+      `<rect x="40" y="36" width="320" height="60" rx="16" fill="#171A21" stroke="#8C9BFF" stroke-width="1.8"/>`,
+      `<text x="200" y="71" fill="#ECEEF2" font-family="Inter, sans-serif" font-size="14.5" font-weight="600" text-anchor="middle">${escapeXml(
         mindMapTree.title.slice(0, 36)
       )}</text>`,
     ];
 
     let curY = 40;
     for (const b of mindMapTree.branches) {
-      const hex = colorHex[b.color] || '#8b5cf6';
+      const hex = colorHex[b.color] || '#8C9BFF';
       const branchY = curY;
       elements.push(
-        `<path d="M 360 65 C 400 65, 400 ${branchY + 18}, 430 ${branchY + 18}" fill="none" stroke="${hex}" stroke-width="2"/>`,
-        `<rect x="430" y="${branchY}" width="290" height="34" rx="10" fill="#131726" stroke="${hex}" stroke-width="1.5"/>`,
-        `<text x="444" y="${branchY + 21}" fill="#f8fafc" font-family="sans-serif" font-size="13" font-weight="bold">${escapeXml(
+        `<path d="M 360 66 C 400 66, 400 ${branchY + 18}, 432 ${branchY + 18}" fill="none" stroke="${hex}" stroke-opacity="0.7" stroke-width="1.8"/>`,
+        `<rect x="432" y="${branchY}" width="292" height="34" rx="12" fill="#171A21" stroke="${hex}" stroke-opacity="0.65" stroke-width="1.4"/>`,
+        `<text x="446" y="${branchY + 21}" fill="#ECEEF2" font-family="Inter, sans-serif" font-size="12.5" font-weight="600">${escapeXml(
           `${b.title.slice(0, 30)} [p.${b.page_number}]`
         )}</text>`
       );
@@ -202,15 +202,15 @@ export function MindMapTab({
       let childY = branchY;
       for (const c of b.children) {
         elements.push(
-          `<path d="M 720 ${branchY + 18} C 745 ${branchY + 18}, 745 ${childY + 15}, 770 ${childY + 15}" fill="none" stroke="${hex}" stroke-opacity="0.65" stroke-width="1.5"/>`,
-          `<rect x="770" y="${childY}" width="290" height="28" rx="8" fill="#0f1320" stroke="#334155" stroke-width="1"/>`,
-          `<text x="782" y="${childY + 18}" fill="#cbd5e1" font-family="sans-serif" font-size="12">${escapeXml(
-            `${c.title.slice(0, 32)} [p.${c.page_number}]`
+          `<path d="M 724 ${branchY + 18} C 750 ${branchY + 18}, 750 ${childY + 15}, 778 ${childY + 15}" fill="none" stroke="${hex}" stroke-opacity="0.4" stroke-width="1.3"/>`,
+          `<rect x="778" y="${childY}" width="298" height="30" rx="10" fill="#13151A" stroke="#2D323E" stroke-width="1"/>`,
+          `<text x="792" y="${childY + 19}" fill="#B8BEC9" font-family="Inter, sans-serif" font-size="11.5">${escapeXml(
+            `${c.title.slice(0, 33)} [p.${c.page_number}]`
           )}</text>`
         );
         childY += rowHeight;
       }
-      curY = Math.max(branchY + rowHeight + 10, childY + 12);
+      curY = Math.max(branchY + rowHeight + 12, childY + 14);
     }
 
     const svgContent = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${elements.join(
@@ -237,7 +237,7 @@ export function MindMapTab({
     return (
       <div
         key={branch.id}
-        className={`rounded-2xl border ${style.border} ${style.bg} p-3.5 transition-all`}
+        className={`rounded-2xl border ${style.border} ${style.bg} p-4 transition-all`}
       >
         <div className="flex items-start justify-between gap-2">
           <button
@@ -245,11 +245,11 @@ export function MindMapTab({
             onClick={() => toggleBranch(branch.id)}
             className="flex items-center gap-2 text-start flex-1 min-w-0 cursor-pointer"
           >
-            <span className={`w-2.5 h-2.5 rounded-full ${style.dot} shrink-0`} />
+            <span className={`w-2 h-2 rounded-full ${style.dot} shrink-0`} />
             {isCollapsed ? (
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              <ChevronRight className={`w-4 h-4 text-[#7E8594] shrink-0 ${lang === 'ar' ? 'rotate-180' : ''}`} />
             ) : (
-              <ChevronDown className="w-4 h-4 text-slate-300 shrink-0" />
+              <ChevronDown className="w-4 h-4 text-[#969CA8] shrink-0" />
             )}
             <span
               onClick={(e) => {
@@ -261,7 +261,7 @@ export function MindMapTab({
                   documentTitle: branch.document_title,
                 });
               }}
-              className="text-sm font-bold text-white hover:underline truncate"
+              className="text-[13.5px] font-semibold text-[#ECEEF2] hover:underline truncate"
               dir="auto"
             >
               {branch.title}
@@ -272,7 +272,7 @@ export function MindMapTab({
             type="button"
             onClick={() => handleJumpNode(branch.document_title, branch.page_number)}
             title={t.jumpTooltip}
-            className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold hover:brightness-125 transition cursor-pointer ${style.badge}`}
+            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium hover:brightness-110 transition cursor-pointer ${style.badge}`}
           >
             <BookOpen className="w-3 h-3" />
             <span>
@@ -282,13 +282,13 @@ export function MindMapTab({
         </div>
 
         {branch.summary && (
-          <p className="text-xs text-slate-300/90 mt-1.5 ps-6 leading-relaxed" dir="auto">
+          <p className="text-[12px] text-[#969CA8] mt-2 ps-6 leading-relaxed" dir="auto">
             {branch.summary}
           </p>
         )}
 
         {!isCollapsed && branch.children.length > 0 && (
-          <div className={`mt-3 ms-4 ps-3.5 border-s-2 ${style.line} space-y-2`}>
+          <div className={`mt-3 ms-4 ps-3.5 border-s ${style.line} space-y-2`}>
             {branch.children.map((leaf: MindMapLeaf) => (
               <div
                 key={leaf.id}
@@ -300,12 +300,12 @@ export function MindMapTab({
                     documentTitle: leaf.document_title,
                   })
                 }
-                className="group p-2.5 rounded-xl bg-[#0B0D15]/75 hover:bg-[#111524] border border-white/[0.07] hover:border-white/20 transition cursor-pointer"
+                className="group p-3 rounded-xl bg-[#0E1015]/75 hover:bg-[#1C2028] border border-white/[0.05] hover:border-white/[0.12] transition cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <GitBranch className="w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-300 shrink-0" />
-                    <span className="text-xs font-semibold text-slate-100 truncate" dir="auto">
+                    <GitBranch className="w-3.5 h-3.5 text-[#666D7A] group-hover:text-violet-300 shrink-0 transition" />
+                    <span className="text-[12.5px] font-medium text-[#ECEEF2] truncate" dir="auto">
                       {leaf.title}
                     </span>
                   </div>
@@ -316,13 +316,13 @@ export function MindMapTab({
                       handleJumpNode(leaf.document_title, leaf.page_number);
                     }}
                     title={t.jumpTooltip}
-                    className="shrink-0 px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-cyan-500/25 text-[10px] font-semibold text-cyan-300 transition cursor-pointer"
+                    className="shrink-0 px-2 py-0.5 rounded-full bg-[#8C9BFF]/10 hover:bg-[#8C9BFF]/22 border border-[#8C9BFF]/20 text-[10px] font-medium text-[#B8C2FF] transition cursor-pointer"
                   >
                     {t.sourceRef} {leaf.page_number}
                   </button>
                 </div>
                 {leaf.summary && (
-                  <p className="text-[11px] text-slate-400 mt-1 ps-5 leading-relaxed" dir="auto">
+                  <p className="text-[11.5px] text-[#7E8594] mt-1.5 ps-5 leading-relaxed" dir="auto">
                     {leaf.summary}
                   </p>
                 )}
@@ -335,17 +335,19 @@ export function MindMapTab({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-dot-grid">
-      {/* Top Controls & Generator Bar */}
-      <div className="p-3.5 border-b border-white/[0.07] bg-black/25 space-y-2.5 shrink-0">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent">
+      {/* Top Controls */}
+      <div className="p-4 border-b border-white/[0.06] bg-[#13151A]/40 space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-violet-500/15 border border-violet-500/30 flex items-center justify-center">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-violet-500/12 border border-violet-400/20 flex items-center justify-center shrink-0">
               <Network className="w-4 h-4 text-violet-300" />
             </div>
-            <div>
-              <h3 className="text-xs font-bold text-white">{t.mindMapTitle}</h3>
-              <p className="text-[11px] text-slate-400">{t.mindMapDesc}</p>
+            <div className="min-w-0">
+              <h3 className="text-[13px] font-semibold text-[#ECEEF2] truncate">
+                {t.mindMapTitle}
+              </h3>
+              <p className="text-[11px] text-[#7E8594] truncate">{t.mindMapDesc}</p>
             </div>
           </div>
 
@@ -354,7 +356,7 @@ export function MindMapTab({
               <button
                 type="button"
                 onClick={handleExpandAll}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] text-slate-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
                 <Maximize2 className="w-3 h-3" />
                 <span>{t.mindMapExpandAll}</span>
@@ -362,24 +364,26 @@ export function MindMapTab({
               <button
                 type="button"
                 onClick={handleCollapseAll}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] text-slate-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
                 <Minimize2 className="w-3 h-3" />
                 <span>{t.mindMapCollapseAll}</span>
               </button>
-              <div className="inline-flex items-center bg-black/40 border border-white/[0.08] rounded-lg px-1">
+              <div className="inline-flex items-center bg-[#0E1015]/80 border border-white/[0.07] rounded-full px-1">
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(75, z - 10))}
-                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                  className="p-1 text-[#7E8594] hover:text-[#ECEEF2] cursor-pointer"
+                  aria-label="Zoom out"
                 >
                   <ZoomOut className="w-3 h-3" />
                 </button>
-                <span className="text-[10px] font-mono text-slate-300 px-1">{zoom}%</span>
+                <span className="text-[10px] font-mono text-[#B8BEC9] px-1">{zoom}%</span>
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.min(125, z + 10))}
-                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                  className="p-1 text-[#7E8594] hover:text-[#ECEEF2] cursor-pointer"
+                  aria-label="Zoom in"
                 >
                   <ZoomIn className="w-3 h-3" />
                 </button>
@@ -387,10 +391,16 @@ export function MindMapTab({
               <button
                 type="button"
                 onClick={handleExportSvg}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/30 text-[11px] text-fuchsia-200 cursor-pointer"
-                title="Download visual SVG diagram"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
+                title={
+                  lang === 'ar'
+                    ? 'تحميل الرسم بصيغة SVG'
+                    : lang === 'fr'
+                      ? 'Télécharger en SVG'
+                      : 'Download visual SVG diagram'
+                }
               >
-                <ImageIcon className="w-3 h-3" />
+                <ImageIcon className="w-3 h-3 text-violet-300" />
                 <span>SVG</span>
               </button>
               <button
@@ -401,9 +411,9 @@ export function MindMapTab({
                     markdownOutline
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-[11px] text-cyan-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <Download className="w-3 h-3" />
+                <Download className="w-3 h-3 text-cyan-300" />
                 <span>.md</span>
               </button>
               <button
@@ -416,9 +426,9 @@ export function MindMapTab({
                     lang
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-[11px] text-sky-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <FileText className="w-3 h-3" />
+                <FileText className="w-3 h-3 text-sky-300" />
                 <span>Word</span>
               </button>
             </div>
@@ -439,12 +449,12 @@ export function MindMapTab({
             onChange={(e) => setMindMapTopic(e.target.value)}
             placeholder={t.mindMapTopicPlaceholder}
             disabled={isGeneratingMindMap}
-            className="flex-1 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
+            className="flex-1 px-3.5 py-2 rounded-xl bg-[#0E1015]/85 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-violet-400/50 transition"
           />
           <button
             type="submit"
             disabled={isGeneratingMindMap}
-            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-violet-600/25 transition cursor-pointer shrink-0"
+            className="px-4 py-2 rounded-full bg-[#ECEEF2] hover:bg-white disabled:opacity-45 text-[#0B0C0F] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
           >
             {isGeneratingMindMap ? (
               <>
@@ -465,22 +475,24 @@ export function MindMapTab({
         </form>
       </div>
 
-      {/* Interactive Mind Map Canvas */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+      {/* Canvas */}
+      <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-5 bg-dot-grid">
         {!mindMapTree ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-6">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-violet-500/20 to-fuchsia-500/20 border border-white/10 flex items-center justify-center mb-4">
-              <Network className="w-7 h-7 text-violet-300" />
+            <div className="w-12 h-12 rounded-2xl bg-violet-500/12 border border-violet-400/20 flex items-center justify-center mb-3.5">
+              <Network className="w-6 h-6 text-violet-300" />
             </div>
-            <h4 className="text-base font-bold text-white mb-1.5">{t.mindMapTitle}</h4>
-            <p className="text-xs text-slate-400 max-w-md mb-5 leading-relaxed">
+            <h4 className="text-[14px] font-semibold text-[#ECEEF2] mb-1.5">
+              {t.mindMapTitle}
+            </h4>
+            <p className="text-xs text-[#7E8594] max-w-md mb-5 leading-relaxed">
               {t.mindMapDesc}
             </p>
             <button
               type="button"
               disabled={isGeneratingMindMap}
               onClick={onGenerateMindMap}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-violet-600/25 cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#ECEEF2] hover:bg-white disabled:opacity-45 text-[#0B0C0F] text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
             >
               {isGeneratingMindMap ? (
                 <>
@@ -500,8 +512,16 @@ export function MindMapTab({
           </div>
         ) : (
           <div
-            style={{ zoom: `${zoom}%` }}
-            className="space-y-4 transition-all"
+            style={
+              zoom === 100
+                ? undefined
+                : {
+                    transform: `scale(${zoom / 100})`,
+                    transformOrigin: lang === 'ar' ? 'top right' : 'top left',
+                    width: `${10000 / zoom}%`,
+                  }
+            }
+            className="max-w-[78ch] mx-auto space-y-4 pb-6 transition-transform duration-150"
           >
             {/* Central Root Node */}
             <div
@@ -511,16 +531,18 @@ export function MindMapTab({
                   summary: mindMapTree.summary,
                 })
               }
-              className="p-4 rounded-2xl bg-gradient-to-r from-violet-600/25 via-indigo-600/20 to-cyan-500/20 border border-violet-400/45 shadow-lg cursor-pointer"
+              className="p-4 sm:p-5 rounded-2xl bg-[#1A1D24] border border-violet-400/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] cursor-pointer hover:border-violet-300/45 transition"
             >
-              <div className="flex items-center gap-2 mb-1">
-                <Sparkles className="w-4 h-4 text-cyan-300 shrink-0" />
-                <h3 className="text-base font-extrabold text-white" dir="auto">
+              <div className="flex items-center gap-2.5 mb-1.5">
+                <div className="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+                </div>
+                <h3 className="text-[15px] font-semibold text-[#ECEEF2]" dir="auto">
                   {mindMapTree.title}
                 </h3>
               </div>
               {mindMapTree.summary && (
-                <p className="text-xs text-slate-200/90 leading-relaxed" dir="auto">
+                <p className="text-[12.5px] text-[#B8BEC9] leading-relaxed" dir="auto">
                   {mindMapTree.summary}
                 </p>
               )}
@@ -534,12 +556,12 @@ export function MindMapTab({
         )}
       </div>
 
-      {/* Selected Node Inspector Footer */}
+      {/* Selected Node Inspector */}
       {activeNode && (
-        <div className="p-3 border-t border-violet-500/30 bg-[#0E111D] flex items-start justify-between gap-3 shrink-0">
+        <div className="p-3.5 px-4 border-t border-white/[0.08] bg-[#171A21] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-white truncate" dir="auto">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-[#ECEEF2] truncate" dir="auto">
                 {activeNode.title}
               </span>
               {activeNode.pageNumber && (
@@ -548,7 +570,7 @@ export function MindMapTab({
                   onClick={() =>
                     handleJumpNode(activeNode.documentTitle, activeNode.pageNumber!)
                   }
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-[10px] font-bold text-cyan-200 cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#8C9BFF]/12 hover:bg-[#8C9BFF]/22 border border-[#8C9BFF]/25 text-[10.5px] font-medium text-[#B8C2FF] transition cursor-pointer shrink-0"
                 >
                   <BookOpen className="w-3 h-3" />
                   <span>
@@ -558,7 +580,7 @@ export function MindMapTab({
               )}
             </div>
             {activeNode.summary && (
-              <p className="text-[11px] text-slate-300 mt-1 line-clamp-2" dir="auto">
+              <p className="text-[11.5px] text-[#969CA8] mt-1 line-clamp-2 leading-relaxed" dir="auto">
                 {activeNode.summary}
               </p>
             )}
@@ -566,7 +588,8 @@ export function MindMapTab({
           <button
             type="button"
             onClick={() => setActiveNode(null)}
-            className="text-xs text-slate-400 hover:text-white px-2 py-1 rounded-lg bg-white/[0.05] cursor-pointer"
+            className="text-xs text-[#7E8594] hover:text-[#ECEEF2] px-2 py-1 rounded-lg hover:bg-white/[0.06] transition cursor-pointer"
+            aria-label="Close inspector"
           >
             ✕
           </button>

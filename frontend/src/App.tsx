@@ -16,7 +16,6 @@ import {
   Menu,
   MessageSquare,
   Network,
-  PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -48,25 +48,25 @@ const TAG_META: Record<
     ar: 'اقتباس',
     fr: 'Citation',
     en: 'Quote',
-    cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    cls: 'bg-amber-500/12 text-amber-300 border-amber-400/25',
   },
   insight: {
     ar: 'فائدة',
     fr: 'Idée clé',
     en: 'Insight',
-    cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    cls: 'bg-emerald-500/12 text-emerald-300 border-emerald-400/25',
   },
   question: {
     ar: 'إشكال / سؤال',
     fr: 'Question',
     en: 'Question',
-    cls: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
+    cls: 'bg-violet-500/12 text-violet-300 border-violet-400/25',
   },
   reference: {
     ar: 'مرجع',
     fr: 'Référence',
     en: 'Reference',
-    cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+    cls: 'bg-sky-500/12 text-sky-300 border-sky-400/25',
   },
 };
 
@@ -129,28 +129,30 @@ export function NotesTab({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-dot-grid">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent">
       {/* Add Note Form */}
-      <div className="p-3.5 border-b border-white/[0.07] bg-black/25 space-y-2.5 shrink-0">
+      <div className="p-4 border-b border-white/[0.06] bg-[#13151A]/40 space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/12 border border-emerald-400/20 flex items-center justify-center shrink-0">
               <Bookmark className="w-4 h-4 text-emerald-300" />
             </div>
-            <div>
-              <h3 className="text-xs font-bold text-white">{t.notesTitle}</h3>
-              <p className="text-[11px] text-slate-400">{t.notesDesc}</p>
+            <div className="min-w-0">
+              <h3 className="text-[13px] font-semibold text-[#ECEEF2] truncate">
+                {t.notesTitle}
+              </h3>
+              <p className="text-[11px] text-[#7E8594] truncate">{t.notesDesc}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 bg-black/40 p-0.5 rounded-lg border border-white/[0.07]">
+          <div className="flex items-center gap-0.5 bg-[#0E1015]/80 p-0.5 rounded-full border border-white/[0.07] shrink-0">
             <button
               type="button"
               onClick={() => setSearchScope('all')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
                 searchScope === 'all'
-                  ? 'bg-emerald-500 text-slate-950 font-bold'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/25'
+                  : 'text-[#7E8594] hover:text-[#ECEEF2]'
               }`}
             >
               {t.scopeAll}
@@ -158,10 +160,10 @@ export function NotesTab({
             <button
               type="button"
               onClick={() => setSearchScope('single')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
                 searchScope === 'single'
-                  ? 'bg-violet-600 text-white'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-white/[0.1] text-[#ECEEF2] border border-white/[0.1]'
+                  : 'text-[#7E8594] hover:text-[#ECEEF2]'
               }`}
             >
               {t.scopeSingle}
@@ -178,17 +180,17 @@ export function NotesTab({
               onChange={(e) => setNoteTitle(e.target.value)}
               placeholder={t.noteTitlePlaceholder}
               disabled={isSavingNote}
-              className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+              className="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl bg-[#0E1015]/85 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-emerald-400/50 transition"
             />
 
             <select
               value={noteTag}
               onChange={(e) => setNoteTag(e.target.value as NoteItem['tag'])}
               disabled={isSavingNote}
-              className="px-2.5 py-1.5 rounded-xl bg-[#111524] border border-white/[0.1] text-[11px] text-slate-200 focus:outline-none focus:border-emerald-400 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-xl bg-[#171A21] border border-white/[0.08] text-[11.5px] text-[#D7DBE3] focus:outline-none focus:border-emerald-400/50 cursor-pointer"
             >
               {(['quote', 'insight', 'question', 'reference'] as const).map((tg) => (
-                <option key={tg} value={tg}>
+                <option key={tg} value={tg} className="bg-[#171A21] text-[#ECEEF2]">
                   {lang === 'ar'
                     ? TAG_META[tg].ar
                     : lang === 'fr'
@@ -198,15 +200,19 @@ export function NotesTab({
               ))}
             </select>
 
-            <div className="flex items-center gap-1 bg-white/[0.04] border border-white/[0.1] rounded-xl px-2 py-1">
-              <span className="text-[11px] text-slate-400">{t.sourceRef}</span>
+            <div className="flex items-center gap-1 bg-[#0E1015]/85 border border-white/[0.08] rounded-xl px-2.5 py-1.5">
+              <span className="text-[11px] text-[#7E8594]">{t.sourceRef}</span>
               <input
                 type="number"
                 min={1}
                 max={selectedDoc.total_pages}
                 value={pageNumber}
-                onChange={(e) => setPageNumber(Math.max(1, Number(e.target.value) || 1))}
-                className="w-12 bg-transparent text-xs font-bold text-emerald-300 focus:outline-none text-center"
+                onChange={(e) =>
+                  setPageNumber(
+                    Math.max(1, Math.min(selectedDoc.total_pages, Number(e.target.value) || 1))
+                  )
+                }
+                className="w-11 bg-transparent text-xs font-medium text-emerald-300 focus:outline-none text-center"
               />
             </div>
           </div>
@@ -219,12 +225,12 @@ export function NotesTab({
               onChange={(e) => setNoteContent(e.target.value)}
               placeholder={t.noteContentPlaceholder}
               disabled={isSavingNote}
-              className="flex-1 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400 resize-none"
+              className="flex-1 px-3.5 py-2 rounded-xl bg-[#0E1015]/85 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-emerald-400/50 resize-none transition leading-relaxed"
             />
             <button
               type="submit"
               disabled={isSavingNote || !noteContent.trim()}
-              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-45 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition cursor-pointer shrink-0"
+              className="px-4 py-2 rounded-2xl bg-emerald-400/90 hover:bg-emerald-300 disabled:opacity-40 text-[#0B0C0F] font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
             >
               {isSavingNote ? (
                 <>
@@ -243,16 +249,16 @@ export function NotesTab({
 
         {/* Filter & Export Bar */}
         <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap">
             {(['all', 'quote', 'insight', 'question', 'reference'] as const).map((tg) => (
               <button
                 key={tg}
                 type="button"
                 onClick={() => setTagFilter(tg)}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium border transition cursor-pointer ${
                   tagFilter === tg
-                    ? 'bg-white/15 text-white border-white/30'
-                    : 'bg-white/[0.03] text-slate-400 border-white/[0.07] hover:text-white'
+                    ? 'bg-white/[0.1] text-[#ECEEF2] border-white/[0.18]'
+                    : 'bg-white/[0.02] text-[#7E8594] border-white/[0.06] hover:text-[#ECEEF2]'
                 }`}
               >
                 {tg === 'all'
@@ -271,9 +277,9 @@ export function NotesTab({
               <button
                 type="button"
                 onClick={() => downloadMarkdownFile('FolioMind-Notes.md', markdownNotes)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-[11px] text-cyan-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <Download className="w-3 h-3" />
+                <Download className="w-3 h-3 text-cyan-300" />
                 <span>.md</span>
               </button>
               <button
@@ -281,17 +287,17 @@ export function NotesTab({
                 onClick={() =>
                   exportAsDocx(t.notesTitle, markdownNotes, 'FolioMind-Notes.docx', lang)
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-[11px] text-sky-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <FileText className="w-3 h-3" />
+                <FileText className="w-3 h-3 text-sky-300" />
                 <span>Word</span>
               </button>
               <button
                 type="button"
                 onClick={() => exportAsPdf(t.notesTitle, markdownNotes, lang)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-[11px] text-violet-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <FileText className="w-3 h-3" />
+                <FileText className="w-3 h-3 text-indigo-300" />
                 <span>PDF</span>
               </button>
             </div>
@@ -300,71 +306,77 @@ export function NotesTab({
       </div>
 
       {/* Saved Notes List */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
         {visibleNotes.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-6">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center mb-4">
-              <Bookmark className="w-7 h-7 text-emerald-300" />
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/12 border border-emerald-400/20 flex items-center justify-center mb-3.5">
+              <Bookmark className="w-6 h-6 text-emerald-300" />
             </div>
-            <p className="text-xs text-slate-400 max-w-md leading-relaxed">{t.notesEmpty}</p>
+            <p className="text-xs text-[#7E8594] max-w-md leading-relaxed">{t.notesEmpty}</p>
           </div>
         ) : (
-          visibleNotes.map((note) => {
-            const meta = TAG_META[note.tag] || TAG_META.quote;
-            const tagLabel =
-              lang === 'ar' ? meta.ar : lang === 'fr' ? meta.fr : meta.en;
+          <div className="max-w-[74ch] mx-auto space-y-2.5 pb-6">
+            {visibleNotes.map((note) => {
+              const meta = TAG_META[note.tag] || TAG_META.quote;
+              const tagLabel =
+                lang === 'ar' ? meta.ar : lang === 'fr' ? meta.fr : meta.en;
 
-            return (
-              <div
-                key={note.id}
-                className="p-3.5 rounded-2xl bg-[#0D101B] border border-white/[0.08] hover:border-emerald-500/30 transition space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${meta.cls}`}
-                    >
-                      {tagLabel}
-                    </span>
-                    {note.title && (
-                      <span className="text-xs font-bold text-white truncate" dir="auto">
-                        {note.title}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onJumpToDocumentAndPage(note.document_id, note.page_number)
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[10px] font-bold text-emerald-200 cursor-pointer"
-                    >
-                      <BookOpen className="w-3 h-3" />
-                      <span>
-                        {note.document_title} · {t.sourceRef} {note.page_number}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteNote(note.id)}
-                      className="p-1 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <p
-                  className="text-xs text-slate-200 leading-relaxed whitespace-pre-line"
-                  dir="auto"
+              return (
+                <div
+                  key={note.id}
+                  className="p-4 rounded-2xl bg-[#171A21] border border-white/[0.06] hover:border-emerald-400/25 transition space-y-2.5"
                 >
-                  {note.content}
-                </p>
-              </div>
-            );
-          })
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-medium shrink-0 ${meta.cls}`}
+                      >
+                        {tagLabel}
+                      </span>
+                      {note.title && (
+                        <span
+                          className="text-[12.5px] font-semibold text-[#ECEEF2] truncate"
+                          dir="auto"
+                        >
+                          {note.title}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onJumpToDocumentAndPage(note.document_id, note.page_number)
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-400/25 text-[10.5px] font-medium text-emerald-200 transition cursor-pointer"
+                      >
+                        <BookOpen className="w-3 h-3" />
+                        <span>
+                          {note.document_title} · {t.sourceRef} {note.page_number}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteNote(note.id)}
+                        className="p-1.5 rounded-lg text-[#666D7A] hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                        aria-label={lang === 'ar' ? 'حذف الملاحظة' : lang === 'fr' ? 'Supprimer' : 'Delete note'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <p
+                    className="text-[13px] text-[#DCE0E8] leading-[1.75] whitespace-pre-line"
+                    dir="auto"
+                  >
+                    {note.content}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
     </div>

@@ -45,14 +45,15 @@ export function RichMarkdown({
                     ? `${shortTitle} • ص: ${pageNum}`
                     : `${shortTitle} • p. ${pageNum}`
                   : isArabic
-                  ? `ص: ${pageNum}`
-                  : `p. ${pageNum}`;
+                    ? `ص: ${pageNum}`
+                    : `p. ${pageNum}`;
               return (
                 <button
                   key={`${index}-${pIdx}`}
+                  type="button"
                   onClick={() => onJumpToDocumentAndPage(matchedDoc?.id, pageNum)}
                   title={`${t.jumpTooltip} ${pageNum}`}
-                  className="mx-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500/20 to-cyan-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-200 border border-amber-400/35 hover:border-cyan-300 hover:text-white transition-all shadow-sm cursor-pointer"
+                  className="mx-1 inline-flex items-center gap-1 rounded-full bg-amber-500/12 hover:bg-amber-500/22 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-200 border border-amber-400/25 hover:border-amber-300/45 transition-all cursor-pointer align-middle"
                 >
                   <BookOpen className="w-3 h-3 text-amber-300 shrink-0" />
                   <span className="truncate max-w-[180px]">{label}</span>
@@ -78,11 +79,12 @@ export function RichMarkdown({
               return (
                 <button
                   key={`${index}-${pIdx}`}
+                  type="button"
                   onClick={() => onJumpToPage(pageNum)}
                   title={`${t.jumpTooltip} ${pageNum}`}
-                  className="mx-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-500/20 to-cyan-500/20 px-2.5 py-0.5 text-xs font-semibold text-cyan-300 border border-cyan-400/30 hover:border-cyan-300 hover:from-violet-500/40 hover:to-cyan-500/40 hover:text-white transition-all shadow-sm cursor-pointer"
+                  className="mx-1 inline-flex items-center gap-1 rounded-full bg-[#8C9BFF]/12 hover:bg-[#8C9BFF]/24 px-2.5 py-0.5 text-[11.5px] font-medium text-[#B8C2FF] hover:text-white border border-[#8C9BFF]/25 hover:border-[#8C9BFF]/50 transition-all cursor-pointer align-middle"
                 >
-                  <BookOpen className="w-3 h-3 text-cyan-400" />
+                  <BookOpen className="w-3 h-3 text-[#9AA8FF] shrink-0" />
                   <span>{label}</span>
                 </button>
               );
@@ -94,7 +96,7 @@ export function RichMarkdown({
       const boldMatch = token.match(/^\*\*([^*]+)\*\*$/);
       if (boldMatch) {
         return (
-          <strong key={index} className="font-semibold text-white">
+          <strong key={index} className="font-semibold text-[#F4F6FA]">
             {boldMatch[1]}
           </strong>
         );
@@ -103,7 +105,7 @@ export function RichMarkdown({
       const italicMatch = token.match(/^\*([^*\n]+)\*$/);
       if (italicMatch) {
         return (
-          <em key={index} className="italic text-slate-300">
+          <em key={index} className="italic text-[#B8BEC9]">
             {italicMatch[1]}
           </em>
         );
@@ -115,7 +117,7 @@ export function RichMarkdown({
           <code
             key={index}
             dir="ltr"
-            className="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/[0.08] text-cyan-200 font-mono text-xs"
+            className="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/[0.06] border border-white/[0.06] text-[#9DD9F8] font-mono text-[12px]"
           >
             {codeMatch[1]}
           </code>
@@ -139,17 +141,17 @@ export function RichMarkdown({
 
         const lines = segment.split('\n');
         return (
-          <div key={segIdx} className="space-y-1.5">
+          <div key={segIdx} className="space-y-2">
             {lines.map((line, lIdx) => {
               const trimmed = line.trim();
               if (!trimmed) return <div key={lIdx} className="h-1.5" />;
 
               if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
-                return <hr key={lIdx} className="my-3 border-white/[0.08]" />;
+                return <hr key={lIdx} className="my-4 border-white/[0.07]" />;
               }
               if (trimmed.startsWith('### ')) {
                 return (
-                  <h4 key={lIdx} className="text-sm font-bold text-cyan-300 pt-2">
+                  <h4 key={lIdx} className="text-[14px] font-semibold text-[#9DD9F8] pt-2.5">
                     {renderInlineContent(trimmed.slice(4))}
                   </h4>
                 );
@@ -158,7 +160,7 @@ export function RichMarkdown({
                 return (
                   <h3
                     key={lIdx}
-                    className="text-base font-bold text-white pt-3 pb-1 border-b border-white/[0.07]"
+                    className="text-[15.5px] font-semibold text-[#ECEEF2] pt-3.5 pb-1.5 border-b border-white/[0.06]"
                   >
                     {renderInlineContent(trimmed.slice(3))}
                   </h3>
@@ -166,7 +168,7 @@ export function RichMarkdown({
               }
               if (trimmed.startsWith('# ')) {
                 return (
-                  <h2 key={lIdx} className="text-lg font-extrabold text-white pt-3">
+                  <h2 key={lIdx} className="text-[18px] font-semibold tracking-tight text-[#ECEEF2] pt-3">
                     {renderInlineContent(trimmed.slice(2))}
                   </h2>
                 );
@@ -175,7 +177,7 @@ export function RichMarkdown({
                 return (
                   <blockquote
                     key={lIdx}
-                    className="border-s-2 border-cyan-400 ps-3 py-1 my-1 text-slate-300 italic bg-white/[0.02] rounded-e-lg"
+                    className="border-s-2 border-[#8C9BFF]/55 ps-3.5 pe-3 py-2 my-2 text-[#B8BEC9] bg-[#1A1D24]/70 rounded-e-xl"
                   >
                     {renderInlineContent(trimmed.slice(2))}
                   </blockquote>
@@ -183,9 +185,9 @@ export function RichMarkdown({
               }
               if (/^[-*•]\s+/.test(trimmed)) {
                 return (
-                  <div key={lIdx} className="flex items-start gap-2 ps-1">
-                    <span className="mt-2 w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0" />
-                    <div className="flex-1">
+                  <div key={lIdx} className="flex items-start gap-2.5 ps-1">
+                    <span className="mt-[0.62rem] w-1.5 h-1.5 rounded-full bg-[#8C9BFF]/80 shrink-0" />
+                    <div className="flex-1 min-w-0">
                       {renderInlineContent(trimmed.replace(/^[-*•]\s+/, ''))}
                     </div>
                   </div>
@@ -194,9 +196,9 @@ export function RichMarkdown({
               const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
               if (numMatch) {
                 return (
-                  <div key={lIdx} className="flex items-start gap-2 ps-1">
-                    <span className="font-semibold text-cyan-400 shrink-0">{numMatch[1]}</span>
-                    <div className="flex-1">{renderInlineContent(numMatch[2])}</div>
+                  <div key={lIdx} className="flex items-start gap-2.5 ps-1">
+                    <span className="font-semibold text-[#9AA8FF] shrink-0">{numMatch[1]}</span>
+                    <div className="flex-1 min-w-0">{renderInlineContent(numMatch[2])}</div>
                   </div>
                 );
               }

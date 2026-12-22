@@ -111,28 +111,30 @@ export function ReportTab({
   }, [researchReport, t]);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-dot-grid">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent">
       {/* Header & Controls */}
-      <div className="p-3.5 border-b border-white/[0.07] bg-black/25 space-y-2.5 shrink-0">
+      <div className="p-4 border-b border-white/[0.06] bg-[#13151A]/40 space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center">
-              <ScrollText className="w-4 h-4 text-sky-300" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-pink-500/12 border border-pink-400/20 flex items-center justify-center shrink-0">
+              <ScrollText className="w-4 h-4 text-pink-300" />
             </div>
-            <div>
-              <h3 className="text-xs font-bold text-white">{t.reportTitle}</h3>
-              <p className="text-[11px] text-slate-400">{t.reportDesc}</p>
+            <div className="min-w-0">
+              <h3 className="text-[13px] font-semibold text-[#ECEEF2] truncate">
+                {t.reportTitle}
+              </h3>
+              <p className="text-[11px] text-[#7E8594] truncate">{t.reportDesc}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 bg-black/40 p-0.5 rounded-lg border border-white/[0.07]">
+          <div className="flex items-center gap-0.5 bg-[#0E1015]/80 p-0.5 rounded-full border border-white/[0.07] shrink-0">
             <button
               type="button"
               onClick={() => setSearchScope('all')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
                 searchScope === 'all'
-                  ? 'bg-sky-500 text-slate-950 font-bold'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-pink-500/20 text-pink-200 border border-pink-400/25'
+                  : 'text-[#7E8594] hover:text-[#ECEEF2]'
               }`}
             >
               {t.scopeAll}
@@ -140,10 +142,10 @@ export function ReportTab({
             <button
               type="button"
               onClick={() => setSearchScope('single')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
                 searchScope === 'single'
-                  ? 'bg-violet-600 text-white'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-white/[0.1] text-[#ECEEF2] border border-white/[0.1]'
+                  : 'text-[#7E8594] hover:text-[#ECEEF2]'
               }`}
             >
               {t.scopeSingle}
@@ -166,7 +168,7 @@ export function ReportTab({
             onChange={(e) => setReportTopic(e.target.value)}
             placeholder={t.reportTopicPlaceholder}
             disabled={isGeneratingReport}
-            className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+            className="flex-1 min-w-[160px] px-3.5 py-2 rounded-xl bg-[#0E1015]/85 border border-white/[0.08] text-xs text-[#ECEEF2] placeholder:text-[#666D7A] focus:outline-none focus:border-pink-400/50 transition"
           />
 
           <select
@@ -175,15 +177,15 @@ export function ReportTab({
               setReportStyle(e.target.value as 'academic' | 'executive' | 'literature')
             }
             disabled={isGeneratingReport}
-            className="px-2.5 py-1.5 rounded-xl bg-[#111524] border border-white/[0.1] text-[11px] text-slate-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-[#171A21] border border-white/[0.08] text-[11.5px] text-[#D7DBE3] focus:outline-none focus:border-pink-400/50 cursor-pointer"
           >
-            <option value="academic">
+            <option value="academic" className="bg-[#171A21] text-[#ECEEF2]">
               {lang === 'ar' ? 'بحث أكاديمي' : lang === 'fr' ? 'Académique' : 'Academic'}
             </option>
-            <option value="executive">
+            <option value="executive" className="bg-[#171A21] text-[#ECEEF2]">
               {lang === 'ar' ? 'تقرير تنفيذي' : lang === 'fr' ? 'Synthèse' : 'Executive'}
             </option>
-            <option value="literature">
+            <option value="literature" className="bg-[#171A21] text-[#ECEEF2]">
               {lang === 'ar' ? 'مراجعة أدبيات' : lang === 'fr' ? 'Revue' : 'Literature'}
             </option>
           </select>
@@ -191,7 +193,7 @@ export function ReportTab({
           <button
             type="submit"
             disabled={isGeneratingReport || !reportTopic.trim()}
-            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:opacity-45 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-sky-500/20 transition cursor-pointer shrink-0"
+            className="px-4 py-2 rounded-full bg-[#ECEEF2] hover:bg-white disabled:opacity-40 text-[#0B0C0F] font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
           >
             {isGeneratingReport ? (
               <>
@@ -208,14 +210,14 @@ export function ReportTab({
         </form>
 
         {researchReport && (
-          <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+          <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
             <button
               type="button"
               onClick={() => setIsEditing((prev) => !prev)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-medium transition cursor-pointer ${
                 isEditing
-                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
-                  : 'bg-white/[0.04] border-white/[0.1] text-slate-300 hover:text-white'
+                  ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                  : 'bg-[#171A21] border-white/[0.08] text-[#B8BEC9] hover:text-white'
               }`}
             >
               {isEditing ? <Check className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
@@ -231,9 +233,9 @@ export function ReportTab({
                     markdownOutput
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-[11px] text-cyan-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <Download className="w-3 h-3" />
+                <Download className="w-3 h-3 text-cyan-300" />
                 <span>.md</span>
               </button>
               <button
@@ -246,17 +248,17 @@ export function ReportTab({
                     lang
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-[11px] text-sky-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <FileText className="w-3 h-3" />
+                <FileText className="w-3 h-3 text-sky-300" />
                 <span>Word</span>
               </button>
               <button
                 type="button"
                 onClick={() => exportAsPdf(researchReport.title, markdownOutput, lang)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-[11px] text-violet-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171A21] hover:bg-[#232732] border border-white/[0.07] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
               >
-                <FileText className="w-3 h-3" />
+                <FileText className="w-3 h-3 text-indigo-300" />
                 <span>PDF</span>
               </button>
             </div>
@@ -265,19 +267,23 @@ export function ReportTab({
       </div>
 
       {/* Report Document Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
         {!researchReport ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-6">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-500/20 to-indigo-500/20 border border-white/10 flex items-center justify-center mb-4">
-              <ScrollText className="w-7 h-7 text-sky-300" />
+            <div className="w-12 h-12 rounded-2xl bg-pink-500/12 border border-pink-400/20 flex items-center justify-center mb-3.5">
+              <ScrollText className="w-6 h-6 text-pink-300" />
             </div>
-            <h4 className="text-base font-bold text-white mb-1.5">{t.reportTitle}</h4>
-            <p className="text-xs text-slate-400 max-w-md leading-relaxed">{t.reportDesc}</p>
+            <h4 className="text-[14px] font-semibold text-[#ECEEF2] mb-1.5">
+              {t.reportTitle}
+            </h4>
+            <p className="text-xs text-[#7E8594] max-w-md leading-relaxed">
+              {t.reportDesc}
+            </p>
           </div>
         ) : (
-          <>
+          <div className="max-w-[74ch] mx-auto space-y-4 pb-8">
             {/* Title & Abstract */}
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-500/15 via-indigo-500/10 to-violet-500/10 border border-sky-400/30 space-y-2">
+            <div className="p-5 sm:p-6 rounded-2xl bg-[#1A1D24] border border-pink-400/20 space-y-2.5">
               {isEditing ? (
                 <input
                   type="text"
@@ -286,15 +292,15 @@ export function ReportTab({
                   onChange={(e) =>
                     setResearchReport({ ...researchReport, title: e.target.value })
                   }
-                  className="w-full px-2.5 py-1 rounded-lg bg-black/40 border border-white/20 text-sm font-extrabold text-white"
+                  className="w-full px-3 py-1.5 rounded-xl bg-[#0E1015] border border-white/[0.12] text-[15px] font-semibold text-[#ECEEF2] focus:outline-none focus:border-pink-400/50"
                 />
               ) : (
-                <h2 className="text-base font-extrabold text-white" dir="auto">
+                <h2 className="text-[17px] font-semibold tracking-tight text-[#ECEEF2]" dir="auto">
                   {researchReport.title}
                 </h2>
               )}
 
-              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-pink-300/90">
                 {t.reportAbstractLabel}
               </div>
 
@@ -306,10 +312,10 @@ export function ReportTab({
                   onChange={(e) =>
                     setResearchReport({ ...researchReport, abstract: e.target.value })
                   }
-                  className="w-full p-2.5 rounded-xl bg-black/40 border border-white/20 text-xs text-slate-100 leading-relaxed"
+                  className="w-full p-3 rounded-xl bg-[#0E1015] border border-white/[0.12] text-[13px] text-[#DCE0E8] leading-relaxed focus:outline-none focus:border-pink-400/50"
                 />
               ) : (
-                <p className="text-xs text-slate-200 leading-relaxed" dir="auto">
+                <p className="text-[13.5px] text-[#DCE0E8] leading-[1.8]" dir="auto">
                   {researchReport.abstract}
                 </p>
               )}
@@ -320,7 +326,7 @@ export function ReportTab({
               {researchReport.sections.map((sec, idx) => (
                 <div
                   key={sec.id}
-                  className="p-4 rounded-2xl bg-white/[0.025] border border-white/[0.08] space-y-2.5"
+                  className="p-5 rounded-2xl bg-[#171A21] border border-white/[0.06] space-y-2.5"
                 >
                   {isEditing ? (
                     <input
@@ -328,11 +334,12 @@ export function ReportTab({
                       dir="auto"
                       value={sec.heading}
                       onChange={(e) => updateSection(sec.id, 'heading', e.target.value)}
-                      className="w-full px-2.5 py-1 rounded-lg bg-black/40 border border-white/20 text-xs font-bold text-sky-300"
+                      className="w-full px-3 py-1.5 rounded-xl bg-[#0E1015] border border-white/[0.12] text-[13.5px] font-semibold text-pink-200 focus:outline-none focus:border-pink-400/50"
                     />
                   ) : (
-                    <h3 className="text-xs font-extrabold text-sky-300" dir="auto">
-                      {idx + 1}. {sec.heading}
+                    <h3 className="text-[14px] font-semibold text-[#ECEEF2]" dir="auto">
+                      <span className="text-pink-300/90 me-1.5">{idx + 1}.</span>
+                      {sec.heading}
                     </h3>
                   )}
 
@@ -342,11 +349,11 @@ export function ReportTab({
                       dir="auto"
                       value={sec.content}
                       onChange={(e) => updateSection(sec.id, 'content', e.target.value)}
-                      className="w-full p-2.5 rounded-xl bg-black/40 border border-white/20 text-xs text-slate-100 leading-relaxed"
+                      className="w-full p-3 rounded-xl bg-[#0E1015] border border-white/[0.12] text-[13px] text-[#DCE0E8] leading-relaxed focus:outline-none focus:border-pink-400/50"
                     />
                   ) : (
                     <p
-                      className="text-xs text-slate-200 leading-relaxed whitespace-pre-line"
+                      className="text-[13.5px] text-[#DCE0E8] leading-[1.85] whitespace-pre-line"
                       dir="auto"
                     >
                       {sec.content}
@@ -354,13 +361,13 @@ export function ReportTab({
                   )}
 
                   {sec.citations.length > 0 && (
-                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1.5">
                       {sec.citations.map((c, cIdx) => (
                         <button
                           key={`${sec.id}-cite-${cIdx}`}
                           type="button"
                           onClick={() => handleJump(c.document_title, c.page_number)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-[10px] font-bold text-sky-200 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#8C9BFF]/12 hover:bg-[#8C9BFF]/22 border border-[#8C9BFF]/25 text-[10.5px] font-medium text-[#B8C2FF] transition cursor-pointer"
                         >
                           <BookOpen className="w-3 h-3" />
                           <span>
@@ -376,8 +383,8 @@ export function ReportTab({
 
             {/* Conclusion */}
             {researchReport.conclusion && (
-              <div className="p-4 rounded-2xl bg-white/[0.025] border border-white/[0.08] space-y-1.5">
-                <h4 className="text-xs font-extrabold text-violet-300">
+              <div className="p-5 rounded-2xl bg-[#171A21] border border-white/[0.06] space-y-2">
+                <h4 className="text-[13.5px] font-semibold text-[#9AA8FF]">
                   {t.reportConclusionLabel}
                 </h4>
                 {isEditing ? (
@@ -388,10 +395,10 @@ export function ReportTab({
                     onChange={(e) =>
                       setResearchReport({ ...researchReport, conclusion: e.target.value })
                     }
-                    className="w-full p-2.5 rounded-xl bg-black/40 border border-white/20 text-xs text-slate-100 leading-relaxed"
+                    className="w-full p-3 rounded-xl bg-[#0E1015] border border-white/[0.12] text-[13px] text-[#DCE0E8] leading-relaxed focus:outline-none focus:border-[#8C9BFF]/50"
                   />
                 ) : (
-                  <p className="text-xs text-slate-200 leading-relaxed" dir="auto">
+                  <p className="text-[13.5px] text-[#DCE0E8] leading-[1.85]" dir="auto">
                     {researchReport.conclusion}
                   </p>
                 )}
@@ -400,15 +407,15 @@ export function ReportTab({
 
             {/* References */}
             {researchReport.references.length > 0 && (
-              <div className="p-4 rounded-2xl bg-[#0D101B] border border-white/[0.08] space-y-2">
-                <h4 className="text-xs font-extrabold text-white">
+              <div className="p-5 rounded-2xl bg-[#171A21] border border-white/[0.06] space-y-2.5">
+                <h4 className="text-[13px] font-semibold text-[#ECEEF2]">
                   {t.reportReferencesLabel}
                 </h4>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {researchReport.references.map((ref, rIdx) => (
                     <div
                       key={`ref-${rIdx}`}
-                      className="flex items-center justify-between gap-2 text-[11px] text-slate-300 bg-white/[0.02] px-3 py-1.5 rounded-xl border border-white/[0.05]"
+                      className="flex items-center justify-between gap-2 text-[12px] text-[#B8BEC9] bg-[#0E1015]/75 px-3.5 py-2 rounded-xl border border-white/[0.05]"
                     >
                       <span className="truncate" dir="auto">
                         {ref.note || ref.document_title}
@@ -416,7 +423,7 @@ export function ReportTab({
                       <button
                         type="button"
                         onClick={() => handleJump(ref.document_title, ref.page_number)}
-                        className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-bold text-amber-200 cursor-pointer"
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/12 hover:bg-amber-500/22 border border-amber-400/25 text-[10.5px] font-medium text-amber-200 transition cursor-pointer"
                       >
                         <BookOpen className="w-3 h-3" />
                         <span>
@@ -428,7 +435,7 @@ export function ReportTab({
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>
