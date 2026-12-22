@@ -189,10 +189,11 @@ function ExportDropdown({
       </button>
 
       {isOpen && (
-        <div
-          role="menu"
-          className="animate-popover absolute end-0 mt-1.5 w-40 rounded-xl bg-[#1A1D24] border border-white/[0.1] shadow-2xl p-1 z-40"
-        >
+  <div
+    role="menu"
+    onMouseDown={(e) => e.stopPropagation()}
+    className="animate-popover absolute end-0 mt-1.5 w-40 rounded-xl bg-[#1A1D24] border border-white/[0.1] shadow-2xl p-1 z-50"
+  >
           <button
             type="button"
             role="menuitem"
@@ -1919,7 +1920,7 @@ function WorkspaceApp() {
               {activeTab === 'chat' && <AmbientStarfield variant="assistant" />}
 
               {/* Slim Contextual Workspace Header */}
-              <div className="relative z-10 h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+             <div className="relative z-30 h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   {activeTab !== 'chat' && (
                     <button
@@ -2125,7 +2126,7 @@ function WorkspaceApp() {
             <section className="relative w-full min-h-0 fm-island rounded-[22px] flex flex-col overflow-hidden">
               <AmbientStarfield variant="general" />
 
-              <div className="relative z-10 h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+             <div className="relative z-30 h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center shrink-0">
                     <GeneralAiGlyph className="w-4 h-4" />
