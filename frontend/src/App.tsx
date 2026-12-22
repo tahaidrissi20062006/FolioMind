@@ -1477,7 +1477,11 @@ function WorkspaceApp() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang)}
+                  onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang, {
+  messages,
+  variant: standaloneGeneralMode ? 'general' : 'assistant',
+  modeLabel: standaloneGeneralMode ? 'IA Générale' : 'Assistant Documentaire',
+})}
                   className="flex flex-col items-center gap-1 py-2 rounded-xl bg-[#191C23] hover:bg-[#232732] border border-white/[0.06] text-[10.5px] text-[#B8BEC9] hover:text-white transition cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5 text-indigo-300" />
@@ -1866,7 +1870,11 @@ function WorkspaceApp() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang)}
+                              onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang, {
+  messages,
+  variant: standaloneGeneralMode ? 'general' : 'assistant',
+  modeLabel: standaloneGeneralMode ? 'IA Générale' : 'Assistant Documentaire',
+})}
                               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
                             >
                               <FileText className="w-3.5 h-3.5 text-indigo-300" />
@@ -2106,7 +2114,11 @@ function WorkspaceApp() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang)}
+                            onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang, {
+  messages,
+  variant: standaloneGeneralMode ? 'general' : 'assistant',
+  modeLabel: standaloneGeneralMode ? 'IA Générale' : 'Assistant Documentaire',
+})}
                             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5 text-indigo-300" />
