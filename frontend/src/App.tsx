@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   BookOpen,
   Bookmark,
-  Bot,
   ChevronDown,
   Download,
   Eraser,
@@ -101,6 +100,156 @@ function FolioMindLogo({ className = 'w-6 h-6' }: { className?: string }) {
         fill="#ECEEF2"
       />
     </svg>
+  );
+}
+
+/** أيقونة عصرية بديلة للروبوت في IA Générale */
+function GeneralAiGlyph({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <linearGradient id="fmGeneralGlyphGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#38BDF8" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M12 2.75L14.45 9.55L21.25 12L14.45 14.45L12 21.25L9.55 14.45L2.75 12L9.55 9.55L12 2.75Z"
+        stroke="url(#fmGeneralGlyphGrad)"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="2.1" fill="url(#fmGeneralGlyphGrad)" />
+      <circle cx="18.6" cy="5.4" r="1.15" fill="#6EE7B7" />
+    </svg>
+  );
+}
+
+/** خلفية نجوم متساقطة هادئة متلائمة مع Assistant و IA Générale */
+function AmbientStarfield({ variant }: { variant: 'assistant' | 'general' }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let rafId = 0;
+    let width = 1;
+    let height = 1;
+
+    const palette =
+      variant === 'general'
+        ? ['rgba(52, 211, 153, 0.55)', 'rgba(56, 189, 248, 0.42)', 'rgba(226, 232, 240, 0.34)']
+        : ['rgba(148, 163, 255, 0.48)', 'rgba(125, 211, 252, 0.36)', 'rgba(226, 232, 240, 0.3)'];
+
+    const count = variant === 'general' ? 40 : 26;
+    const stars = Array.from({ length: count }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.7 + Math.random() * 1.5,
+      vy: (variant === 'general' ? 0.14 : 0.09) + Math.random() * 0.22,
+      vx: (Math.random() - 0.5) * 0.07,
+      alpha: 0.2 + Math.random() * 0.65,
+      twinkle: 0.008 + Math.random() * 0.014,
+      color: palette[Math.floor(Math.random() * palette.length)],
+    }));
+
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const rect = parent.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = Math.max(1, Math.floor(rect.width));
+      height = Math.max(1, Math.floor(rect.height));
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resize();
+    const observer = new ResizeObserver(resize);
+    if (canvas.parentElement) observer.observe(canvas.parentElement);
+
+    const render = (now: number) => {
+      ctx.clearRect(0, 0, width, height);
+
+      const radial = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.12,
+        10,
+        width * 0.5,
+        height * 0.3,
+        Math.max(width, height) * 0.65
+      );
+      if (variant === 'general') {
+        radial.addColorStop(0, 'rgba(16, 185, 129, 0.09)');
+        radial.addColorStop(1, 'rgba(16, 185, 129, 0)');
+      } else {
+        radial.addColorStop(0, 'rgba(99, 102, 241, 0.075)');
+        radial.addColorStop(1, 'rgba(99, 102, 241, 0)');
+      }
+      ctx.fillStyle = radial;
+      ctx.fillRect(0, 0, width, height);
+
+      for (const s of stars) {
+        if (!prefersReducedMotion) {
+          s.y += s.vy / Math.max(420, height * 0.45);
+          s.x += s.vx / Math.max(420, width * 0.45);
+          s.alpha += Math.sin(now * s.twinkle) * 0.007;
+        }
+        if (s.y > 1.03) {
+          s.y = -0.03;
+          s.x = Math.random();
+        }
+        if (s.x > 1.03) s.x = -0.03;
+        if (s.x < -0.03) s.x = 1.03;
+
+        const px = s.x * width;
+        const py = s.y * height;
+        const a = Math.max(0.12, Math.min(0.85, s.alpha));
+
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - s.vx * 28, py - s.vy * 38);
+        ctx.strokeStyle = s.color;
+        ctx.globalAlpha = a * 0.45;
+        ctx.lineWidth = Math.max(0.6, s.r * 0.65);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(px, py, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = s.color;
+        ctx.globalAlpha = a;
+        ctx.fill();
+      }
+
+      ctx.globalAlpha = 1;
+      if (!prefersReducedMotion) {
+        rafId = requestAnimationFrame(render);
+      }
+    };
+
+    rafId = requestAnimationFrame(render);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [variant]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full z-0"
+    />
   );
 }
 
@@ -1283,7 +1432,7 @@ function WorkspaceApp() {
           }`}
         >
           <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/20 flex items-center justify-center shrink-0">
-            <Bot className="w-4 h-4 text-emerald-300" />
+            <GeneralAiGlyph className="w-4 h-4" />
           </div>
           <span className="text-xs font-medium truncate">{t.scopeGeneral}</span>
         </button>
@@ -1641,12 +1790,14 @@ function WorkspaceApp() {
 
             {/* Active Chat or Studio Tool Pane */}
             <section
-              className={`${
+              className={`relative ${
                 mobilePane === 'studio' ? 'flex' : 'hidden'
               } lg:flex flex-1 min-w-0 min-h-0 fm-island rounded-[22px] flex-col overflow-hidden`}
             >
+              {activeTab === 'chat' && <AmbientStarfield variant="assistant" />}
+
               {/* Slim Contextual Workspace Header */}
-              <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+              <div className="relative z-10 h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   {activeTab !== 'chat' && (
                     <button
@@ -1715,10 +1866,7 @@ function WorkspaceApp() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                setIsExportMenuOpen(false);
-                                exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang);
-                              }}
+                              onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang)}
                               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
                             >
                               <FileText className="w-3.5 h-3.5 text-indigo-300" />
@@ -1742,164 +1890,168 @@ function WorkspaceApp() {
                 </div>
               </div>
 
-              {activeTab === 'notes' ? (
-                <NotesTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  currentPage={pdfPage}
-                  searchScope={searchScope}
-                  setSearchScope={setSearchScope}
-                  notes={notes}
-                  isSavingNote={isSavingNote}
-                  onAddNote={handleAddNote}
-                  onDeleteNote={handleDeleteNote}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              ) : activeTab === 'report' ? (
-                <ReportTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  searchScope={searchScope}
-                  setSearchScope={setSearchScope}
-                  reportTopic={reportTopic}
-                  setReportTopic={setReportTopic}
-                  reportStyle={reportStyle}
-                  setReportStyle={setReportStyle}
-                  researchReport={researchReport}
-                  setResearchReport={setResearchReport}
-                  isGeneratingReport={isGeneratingReport}
-                  findDocByTitle={findDocByTitle}
-                  onGenerateReport={handleGenerateReport}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              ) : activeTab === 'compare' ? (
-                <CompareTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  searchScope={searchScope}
-                  setSearchScope={setSearchScope}
-                  compareQuery={compareQuery}
-                  setCompareQuery={setCompareQuery}
-                  targetA={targetA}
-                  setTargetA={setTargetA}
-                  targetB={targetB}
-                  setTargetB={setTargetB}
-                  comparisonResult={comparisonResult}
-                  isComparing={isComparing}
-                  findDocByTitle={findDocByTitle}
-                  onRunComparison={handleRunComparison}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              ) : activeTab === 'mindmap' ? (
-                <MindMapTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  searchScope={searchScope}
-                  mindMapTree={mindMapTree}
-                  mindMapTopic={mindMapTopic}
-                  setMindMapTopic={setMindMapTopic}
-                  isGeneratingMindMap={isGeneratingMindMap}
-                  findDocByTitle={findDocByTitle}
-                  onGenerateMindMap={handleGenerateMindMap}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              ) : activeTab === 'search' ? (
-                <SearchTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  searchScope={searchScope}
-                  setSearchScope={setSearchScope}
-                  keywordQuery={keywordQuery}
-                  setKeywordQuery={setKeywordQuery}
-                  lastSearchedTerm={lastSearchedTerm}
-                  exactResults={exactResults}
-                  isSearchingKeywords={isSearchingKeywords}
-                  onRunExactSearch={handleRunExactSearch}
-                  onClearSearch={() => {
-                    setKeywordQuery('');
-                    setExactResults([]);
-                    setLastSearchedTerm('');
-                  }}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              ) : activeTab === 'study' ? (
-                <StudyTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  searchScope={searchScope}
-                  studySubTab={studySubTab}
-                  setStudySubTab={setStudySubTab}
-                  studyTopic={studyTopic}
-                  setStudyTopic={setStudyTopic}
-                  isGeneratingStudyKit={isGeneratingStudyKit}
-                  quizQuestions={quizQuestions}
-                  selectedAnswers={selectedAnswers}
-                  setSelectedAnswers={setSelectedAnswers}
-                  flashcards={flashcards}
-                  currentCardIndex={currentCardIndex}
-                  setCurrentCardIndex={setCurrentCardIndex}
-                  isCardFlipped={isCardFlipped}
-                  setIsCardFlipped={setIsCardFlipped}
-                  findDocByTitle={findDocByTitle}
-                  onGenerateStudyKit={handleGenerateStudyKit}
-                  onShuffleFlashcards={handleShuffleFlashcards}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              ) : activeTab === 'summary' ? (
-                <SummaryTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  isGeneratingSummary={isGeneratingSummary}
-                  findDocByTitle={findDocByTitle}
-                  onRegenerateSummary={handleRegenerateSummary}
-                  onJumpToPage={jumpToPage}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              ) : (
-                <ChatTab
-                  t={t}
-                  lang={lang}
-                  selectedDoc={selectedDoc}
-                  sessions={sessions}
-                  activeSessionId={activeSessionId}
-                  onSelectSession={handleSelectSession}
-                  onCreateSession={handleCreateSession}
-                  onRenameSession={handleRenameSession}
-                  onDeleteSession={handleDeleteSession}
-                  searchScope={searchScope}
-                  setSearchScope={setSearchScope}
-                  messages={messages}
-                  inputQuestion={inputQuestion}
-                  setInputQuestion={setInputQuestion}
-                  isStreaming={isStreaming}
-                  elapsedSeconds={elapsedSeconds}
-                  copiedIndex={copiedIndex}
-                  chatEndRef={chatEndRef}
-                  findDocByTitle={findDocByTitle}
-                  onCopyText={handleCopyText}
-                  onRetryMessage={handleRetryMessage}
-                  onStopStreaming={handleStopStreaming}
-                  onSubmitQuestion={(q) => submitQuestion(q)}
-                  onJumpToPage={jumpToPage}
-                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
-                />
-              )}
+              <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+                {activeTab === 'notes' ? (
+                  <NotesTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    currentPage={pdfPage}
+                    searchScope={searchScope}
+                    setSearchScope={setSearchScope}
+                    notes={notes}
+                    isSavingNote={isSavingNote}
+                    onAddNote={handleAddNote}
+                    onDeleteNote={handleDeleteNote}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                ) : activeTab === 'report' ? (
+                  <ReportTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    searchScope={searchScope}
+                    setSearchScope={setSearchScope}
+                    reportTopic={reportTopic}
+                    setReportTopic={setReportTopic}
+                    reportStyle={reportStyle}
+                    setReportStyle={setReportStyle}
+                    researchReport={researchReport}
+                    setResearchReport={setResearchReport}
+                    isGeneratingReport={isGeneratingReport}
+                    findDocByTitle={findDocByTitle}
+                    onGenerateReport={handleGenerateReport}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                ) : activeTab === 'compare' ? (
+                  <CompareTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    searchScope={searchScope}
+                    setSearchScope={setSearchScope}
+                    compareQuery={compareQuery}
+                    setCompareQuery={setCompareQuery}
+                    targetA={targetA}
+                    setTargetA={setTargetA}
+                    targetB={targetB}
+                    setTargetB={setTargetB}
+                    comparisonResult={comparisonResult}
+                    isComparing={isComparing}
+                    findDocByTitle={findDocByTitle}
+                    onRunComparison={handleRunComparison}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                ) : activeTab === 'mindmap' ? (
+                  <MindMapTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    searchScope={searchScope}
+                    mindMapTree={mindMapTree}
+                    mindMapTopic={mindMapTopic}
+                    setMindMapTopic={setMindMapTopic}
+                    isGeneratingMindMap={isGeneratingMindMap}
+                    findDocByTitle={findDocByTitle}
+                    onGenerateMindMap={handleGenerateMindMap}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                ) : activeTab === 'search' ? (
+                  <SearchTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    searchScope={searchScope}
+                    setSearchScope={setSearchScope}
+                    keywordQuery={keywordQuery}
+                    setKeywordQuery={setKeywordQuery}
+                    lastSearchedTerm={lastSearchedTerm}
+                    exactResults={exactResults}
+                    isSearchingKeywords={isSearchingKeywords}
+                    onRunExactSearch={handleRunExactSearch}
+                    onClearSearch={() => {
+                      setKeywordQuery('');
+                      setExactResults([]);
+                      setLastSearchedTerm('');
+                    }}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                ) : activeTab === 'study' ? (
+                  <StudyTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    searchScope={searchScope}
+                    studySubTab={studySubTab}
+                    setStudySubTab={setStudySubTab}
+                    studyTopic={studyTopic}
+                    setStudyTopic={setStudyTopic}
+                    isGeneratingStudyKit={isGeneratingStudyKit}
+                    quizQuestions={quizQuestions}
+                    selectedAnswers={selectedAnswers}
+                    setSelectedAnswers={setSelectedAnswers}
+                    flashcards={flashcards}
+                    currentCardIndex={currentCardIndex}
+                    setCurrentCardIndex={setCurrentCardIndex}
+                    isCardFlipped={isCardFlipped}
+                    setIsCardFlipped={setIsCardFlipped}
+                    findDocByTitle={findDocByTitle}
+                    onGenerateStudyKit={handleGenerateStudyKit}
+                    onShuffleFlashcards={handleShuffleFlashcards}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                ) : activeTab === 'summary' ? (
+                  <SummaryTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    isGeneratingSummary={isGeneratingSummary}
+                    findDocByTitle={findDocByTitle}
+                    onRegenerateSummary={handleRegenerateSummary}
+                    onJumpToPage={jumpToPage}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                ) : (
+                  <ChatTab
+                    t={t}
+                    lang={lang}
+                    selectedDoc={selectedDoc}
+                    sessions={sessions}
+                    activeSessionId={activeSessionId}
+                    onSelectSession={handleSelectSession}
+                    onCreateSession={handleCreateSession}
+                    onRenameSession={handleRenameSession}
+                    onDeleteSession={handleDeleteSession}
+                    searchScope={searchScope}
+                    setSearchScope={setSearchScope}
+                    messages={messages}
+                    inputQuestion={inputQuestion}
+                    setInputQuestion={setInputQuestion}
+                    isStreaming={isStreaming}
+                    elapsedSeconds={elapsedSeconds}
+                    copiedIndex={copiedIndex}
+                    chatEndRef={chatEndRef}
+                    findDocByTitle={findDocByTitle}
+                    onCopyText={handleCopyText}
+                    onRetryMessage={handleRetryMessage}
+                    onStopStreaming={handleStopStreaming}
+                    onSubmitQuestion={(q) => submitQuestion(q)}
+                    onJumpToPage={jumpToPage}
+                    onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                  />
+                )}
+              </div>
             </section>
           </main>
         ) : standaloneGeneralMode ? (
           <main className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
-            <section className="w-full min-h-0 fm-island rounded-[22px] flex flex-col overflow-hidden">
-              <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+            <section className="relative w-full min-h-0 fm-island rounded-[22px] flex flex-col overflow-hidden">
+              <AmbientStarfield variant="general" />
+
+              <div className="relative z-10 h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center shrink-0">
-                    <Bot className="w-3.5 h-3.5 text-emerald-300" />
+                    <GeneralAiGlyph className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-[13px] font-semibold text-[#ECEEF2] truncate">
@@ -1954,10 +2106,7 @@ function WorkspaceApp() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setIsExportMenuOpen(false);
-                              exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang);
-                            }}
+                            onClick={() => exportAsPdf(exportTitle, buildFullChatMarkdown(messages), lang)}
                             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#D7DBE3] hover:bg-white/[0.07] hover:text-white transition cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5 text-indigo-300" />
@@ -1978,33 +2127,35 @@ function WorkspaceApp() {
                 )}
               </div>
 
-              <ChatTab
-                t={t}
-                lang={lang}
-                selectedDoc={null}
-                sessions={sessions}
-                activeSessionId={activeSessionId}
-                onSelectSession={handleSelectSession}
-                onCreateSession={handleCreateSession}
-                onRenameSession={handleRenameSession}
-                onDeleteSession={handleDeleteSession}
-                searchScope={searchScope}
-                setSearchScope={setSearchScope}
-                messages={messages}
-                inputQuestion={inputQuestion}
-                setInputQuestion={setInputQuestion}
-                isStreaming={isStreaming}
-                elapsedSeconds={elapsedSeconds}
-                copiedIndex={copiedIndex}
-                chatEndRef={chatEndRef}
-                findDocByTitle={findDocByTitle}
-                onCopyText={handleCopyText}
-                onRetryMessage={handleRetryMessage}
-                onStopStreaming={handleStopStreaming}
-                onSubmitQuestion={(q) => submitQuestion(q)}
-                onJumpToPage={jumpToPage}
-                onJumpToDocumentAndPage={jumpToDocumentAndPage}
-              />
+              <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+                <ChatTab
+                  t={t}
+                  lang={lang}
+                  selectedDoc={null}
+                  sessions={sessions}
+                  activeSessionId={activeSessionId}
+                  onSelectSession={handleSelectSession}
+                  onCreateSession={handleCreateSession}
+                  onRenameSession={handleRenameSession}
+                  onDeleteSession={handleDeleteSession}
+                  searchScope={searchScope}
+                  setSearchScope={setSearchScope}
+                  messages={messages}
+                  inputQuestion={inputQuestion}
+                  setInputQuestion={setInputQuestion}
+                  isStreaming={isStreaming}
+                  elapsedSeconds={elapsedSeconds}
+                  copiedIndex={copiedIndex}
+                  chatEndRef={chatEndRef}
+                  findDocByTitle={findDocByTitle}
+                  onCopyText={handleCopyText}
+                  onRetryMessage={handleRetryMessage}
+                  onStopStreaming={handleStopStreaming}
+                  onSubmitQuestion={(q) => submitQuestion(q)}
+                  onJumpToPage={jumpToPage}
+                  onJumpToDocumentAndPage={jumpToDocumentAndPage}
+                />
+              </div>
             </section>
           </main>
         ) : (
